@@ -18,6 +18,16 @@ behind the change. Lab-first work lives on `flow-design`. `git cherry-pick -x` l
 
 ## 2026-11 — November
 
+- **11-25** — Apps (iOS and Android, lab `mobile/`, no server change):
+  - **Model chip:** the answering model gets its own chip under the composer, next to the
+    search-mode chip, opening a Model sheet; the search-options sheet keeps only mode and
+    sources. Settings still lists the models.
+  - **Progress:** the web's spinning Wild Breath logo replaces the three pulsing dots while
+    an answer is in progress, and live research shows the logo with the comet rail.
+  - **Leaving mid-answer:** reopening a chat whose answer is still being written resumes the
+    live stream (`GET /api/chat/<id>/stream`, as the web does) instead of showing only the
+    question. The reconnect shows progress and Stop at once, a send in that moment is kept
+    rather than dropped, leaving cancels it, and the chat's title refreshes in the Library.
 - **11-15** — The model picker lists Ollama cloud models newest-first instead of
   alphabetically, on web and in the apps. It is sorted server-side in
   `lib/models/ollama-release-order.ts`.
