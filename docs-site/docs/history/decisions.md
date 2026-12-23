@@ -297,8 +297,9 @@ names the lab original. See [deploy](/operations/deploy) for the flow.
   counter and passes it in, and the budget lives in `lib/tools/search-rounds.ts`; see the D45
   update below). Past the budget it returns a non-error
   "answer from what you have" result (no fan-out, no crawl) and logs `kind:'round-cap'`.
-- **Why inside the tool.** In AI SDK v6, `activeTools` only filters which tool **definitions** are
-  sent to the provider. Execution resolves against the full `tools` map, and a withheld tool can
+- **Why inside the tool.** A step's `activeTools` only filters which tool **definitions** are
+  sent to the provider (since `ai` 6.0.231 the SDK would refuse such a call as an error, so
+  `lib/agents/advertised-tools.ts` applies the list instead of the SDK). Execution resolves against the full `tools` map, and a withheld tool can
   still run. On lab, kimi-k2.6 called `search` with `activeTools: []`; the SDK ran it, and with
   `maxSteps: 1` the turn ended with a zero-character answer after 32 s. `ai-sdk-ollama` also
   silently drops `toolChoice`, so `toolChoice:'none'` is no alternative. **To really block a tool,

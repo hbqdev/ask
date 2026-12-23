@@ -1,3 +1,5 @@
+// Offers the model a step's tool list without making the SDK refuse other calls.
+
 import type { LanguageModelV3 } from '@ai-sdk/provider'
 import { wrapLanguageModel } from 'ai'
 
