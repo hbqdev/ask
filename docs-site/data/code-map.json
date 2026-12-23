@@ -3,20 +3,20 @@
     "ask": "ask",
     "ingestor": "ingestor"
   },
-  "count": 699,
+  "count": 701,
   "coverage": {
-    "files": 699,
-    "withPurpose": 699,
-    "header": 193,
+    "files": 701,
+    "withPurpose": 701,
+    "header": 195,
     "jsdoc": 53,
     "derived": 61,
     "override": 392,
-    "documented": 376
+    "documented": 378
   },
   "kinds": {
     "dockerfile": 3,
     "route-handler": 50,
-    "lib-module": 272,
+    "lib-module": 273,
     "page": 13,
     "stylesheet": 2,
     "layout": 2,
@@ -29,7 +29,7 @@
     "migration": 22,
     "db-schema": 4,
     "systemd-unit": 7,
-    "ops-script": 20,
+    "ops-script": 21,
     "hook": 12,
     "python-module": 11,
     "test-helper": 3,
@@ -7732,7 +7732,8 @@
       "usedBy": [
         "fleet-boot/deploy.sh",
         "fleet-boot/rebuild-ask.sh",
-        "fleet-boot/update-images.sh"
+        "fleet-boot/update-images.sh",
+        "fleet-boot/update-images.test.sh"
       ],
       "tests": [],
       "docs": [
@@ -7994,6 +7995,7 @@
         "app/api/advanced-search/route.ts",
         "fleet-boot/deploy.sh",
         "fleet-boot/update-ask.sh",
+        "fleet-boot/update-images.test.sh",
         "fleet-boot/update-public-search.sh"
       ],
       "tests": [],
@@ -8057,6 +8059,28 @@
           "title": "Search pipeline",
           "section": "5. /api/advanced-search: auth and cache",
           "anchor": "_5-api-advanced-search-auth-and-cache"
+        }
+      ]
+    },
+    {
+      "path": "fleet-boot/update-images.test.sh",
+      "dir": "fleet-boot",
+      "area": "fleet-boot",
+      "project": "ask",
+      "kind": "ops-script",
+      "purpose": "Tests for update-images.sh's rollback of the public search stacks.",
+      "purposeSource": "header",
+      "exports": [],
+      "methods": [],
+      "route": null,
+      "usedBy": [],
+      "tests": [],
+      "docs": [
+        {
+          "page": "/operations/fleet-scripts",
+          "title": "Fleet scripts",
+          "section": "update-images.sh",
+          "anchor": "update-images-sh"
         }
       ]
     },
@@ -9297,6 +9321,73 @@
       ]
     },
     {
+      "path": "lib/agents/advertised-tools.ts",
+      "dir": "lib/agents",
+      "area": "lib",
+      "project": "ask",
+      "kind": "lib-module",
+      "purpose": "Offers the model a step's tool list without making the SDK refuse other calls.",
+      "purposeSource": "header",
+      "exports": [
+        "advertiseOnly",
+        "isLanguageModelV3",
+        "withAdvertisedTools"
+      ],
+      "methods": [],
+      "route": null,
+      "usedBy": [
+        "lib/agents/researcher.ts"
+      ],
+      "tests": [
+        "lib/agents/__tests__/advertised-tools.test.ts",
+        "lib/agents/__tests__/answer-deadline.test.ts"
+      ],
+      "docs": [
+        {
+          "page": "/getting-started/recipes",
+          "title": "Recipes",
+          "section": "Add an agent tool",
+          "anchor": "add-an-agent-tool"
+        },
+        {
+          "page": "/history/changelog",
+          "title": "Changelog",
+          "section": "2026-12 — December",
+          "anchor": "_2026-12-—-december"
+        },
+        {
+          "page": "/history/decisions",
+          "title": "Decisions",
+          "section": "D9. Search round cap, enforced inside the tool",
+          "anchor": "d9-search-round-cap-enforced-inside-the-tool"
+        },
+        {
+          "page": "/history/glossary",
+          "title": "Glossary",
+          "section": "A chat turn",
+          "anchor": "a-chat-turn"
+        },
+        {
+          "page": "/request-lifecycle/chat-turn",
+          "title": "Chat turn",
+          "section": "9. Turn mode and tools",
+          "anchor": "_9-turn-mode-and-tools"
+        },
+        {
+          "page": "/search/models-reasoning",
+          "title": "Models & reasoning",
+          "section": "activeTools does not block a tool",
+          "anchor": "activetools-does-not-block-a-tool"
+        },
+        {
+          "page": "/search/pipeline",
+          "title": "Search pipeline",
+          "section": "1. The search tool entry: round cap and dedup",
+          "anchor": "round-cap"
+        }
+      ]
+    },
+    {
       "path": "lib/agents/always-search.ts",
       "dir": "lib/agents",
       "area": "lib",
@@ -9407,6 +9498,7 @@
       "methods": [],
       "route": null,
       "usedBy": [
+        "lib/agents/advertised-tools.ts",
         "lib/agents/researcher.ts",
         "lib/agents/search-cap.ts"
       ],
@@ -16444,6 +16536,8 @@
       "exports": [
         "ResumeHooks",
         "ResumableChatTransport",
+        "toPlainError",
+        "withPlainErrors",
         "peekStartChunk"
       ],
       "methods": [],
@@ -16452,6 +16546,7 @@
         "components/chat.tsx"
       ],
       "tests": [
+        "lib/streaming/__tests__/resumable-chat-transport-usechat.test.ts",
         "lib/streaming/__tests__/resumable-chat-transport.test.ts"
       ],
       "docs": [
@@ -16460,6 +16555,12 @@
           "title": "Repo tour",
           "section": "lib/",
           "anchor": "lib"
+        },
+        {
+          "page": "/history/changelog",
+          "title": "Changelog",
+          "section": "2026-12 — December",
+          "anchor": "_2026-12-—-december"
         },
         {
           "page": "/request-lifecycle/streaming",

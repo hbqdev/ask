@@ -16,6 +16,28 @@ behind the change. Lab-first work lives on `flow-design`. `git cherry-pick -x` l
 `(cherry picked from commit …)` trailer that points back to the lab original.
 :::
 
+## 2026-12 — December
+
+- **12-23** — Dependency security update. `bun audit` on the web app went from 197 advisories
+  (9 critical) to 31 (0 critical).
+  - **Web:** Next.js 16.2.6 → 16.5.3, AI SDK 6.0.180 → 6.0.352, `@aws-sdk/*` 3.1196.0, zod
+    4.6.7, json-render 0.24, exa-js 2, React 19.3.1 with React 19 types, and a lockfile
+    resolved from scratch. Five unused packages are gone, and `engines` drops Node 20.
+  - **Withdrawn tools:** newer AI SDK releases refuse a call to a tool outside `activeTools`
+    as an error, which showed a failed search whenever a model kept searching past its limit.
+    The researcher now hides tools at the model call instead (`lib/agents/advertised-tools.ts`),
+    so our own quiet "answer now" refusal applies as before.
+  - **Resume:** an answer resumed after a dropped connection replaces its partial instead of
+    showing the text twice (`lib/streaming/resumable-chat-transport.ts`).
+  - **Services:** `redis:alpine` is pinned to `redis:8-alpine`; the docs site is served by
+    nginx 1.30. Public degoog moved to `ghcr.io/degoog-org/degoog` (0.24 → 1.3), and the
+    weekly public-search update rolls back an image that fails its checks
+    ([fleet scripts](/operations/fleet-scripts#update-images-sh)).
+- **12-23** — Apps (iOS and Android, lab `mobile/`):
+  - **Take Photo** opens the native camera; both apps used to show the photo library.
+  - **Model picker:** in its own row under the composer box.
+  - Capacitor 8.7.2 with current plugins, and the same security updates as the web app.
+
 ## 2026-11 — November
 
 - **11-25** — Apps (iOS and Android, lab `mobile/`, no server change):
