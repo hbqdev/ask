@@ -49,6 +49,7 @@ import {
   NO_FOLLOWUP_SUGGESTIONS_RULE,
   UNTRUSTED_CONTENT_RULE
 } from './prompts/search-mode-prompts'
+import { isLanguageModelV3, withAdvertisedTools } from './advertised-tools'
 import {
   buildForcedSearchInput,
   createForcedSearchModel,
@@ -149,10 +150,11 @@ You are continuing an ongoing conversation. The user's latest message looks answ
 // only the decision is ported here and not the architecture around it.
 //
 // Search stays IN the tool map rather than being withheld. Withholding is
-// strictly stronger — activeTools alone is advertising, not enforcement — but
-// this gate fires on a model's judgement about a live user's question, and the
-// failure mode of a wrong `false` is an ungrounded answer with no way back. The
-// escape hatch below is the same one skipSearch has relied on in production.
+// strictly stronger — a tool that is merely not offered still runs when called
+// (lib/agents/advertised-tools.ts) — but this gate fires on a model's
+// judgement about a live user's question, and the failure mode of a wrong
+// `false` is an ungrounded answer with no way back. The escape hatch below is
+// the same one skipSearch has relied on in production.
 const STABLE_KNOWLEDGE_PROMPT = `Instructions:
 
 Answer the user's question directly, from your own knowledge. This question was assessed as one a well-read expert can answer reliably without consulting sources — a concept, a definition, how something works, established science or history, general programming knowledge, mathematics, or a matter of judgement.
@@ -998,10 +1000,11 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
       ...todoTools
     } as ResearcherTools
 
-    // `activeTools: []` from applyAnswerDeadline only stops ADVERTISING tools;
-    // the SDK still executes a call against this map. Wrapping every execute
-    // is what actually stops a late search/fetch from running past the
-    // deadline — or past the search cap's answer-now switch (same refusal).
+    // `activeTools: []` from applyAnswerDeadline only stops ADVERTISING tools
+    // (withAdvertisedTools in prepareStep); a call the model makes anyway still
+    // runs against this map. Wrapping every execute is what actually stops a
+    // late search/fetch from running past the deadline — or past the search
+    // cap's answer-now switch (same refusal).
     const tools = enforceAnswerDeadline(
       rawTools,
       () => pastAnswerDeadline() || searchCapAnswerNow,
@@ -1044,11 +1047,7 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
     let answerStepModel: LanguageModelV3 | null | undefined
     const getAnswerStepModel = (): LanguageModelV3 | null => {
       if (answerStepModel !== undefined) return answerStepModel
-      const isV3 = (m: unknown): m is LanguageModelV3 =>
-        typeof m === 'object' &&
-        m !== null &&
-        (m as { specificationVersion?: string }).specificationVersion === 'v3'
-      answerStepModel = isV3(answeringModel)
+      answerStepModel = isLanguageModelV3(answeringModel)
         ? createAnswerStepReminderModel({
             base: answeringModel,
             makeModel: attemptSignal => {
@@ -1058,7 +1057,7 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
                   ? AbortSignal.any([abortSignal, attemptSignal])
                   : attemptSignal
               )
-              return isV3(m) ? m : (answeringModel as LanguageModelV3)
+              return isLanguageModelV3(m) ? m : answeringModel
             },
             reminder: getCitationReminderText(),
             onRetry: ({ detectMs, abortedTextChars }) =>
@@ -1099,7 +1098,10 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
       model: answeringModel,
       instructions: `${effectiveSystemPrompt}\nCurrent date and time: ${currentDate}`,
       tools,
-      activeTools: activeToolsList,
+      // No `activeTools`: with one, ai >= 6.0.231 refuses a call to any other
+      // tool as a tool-error before our wrappers see it. prepareStep applies
+      // activeToolsList (or the step's own list) through withAdvertisedTools.
+      //
       // Per-step control. The SDK calls this before EVERY step including the
       // first, which is what lets a variant force step 0 (plan-execute forces
       // todoWrite, wide-once forces search) or strip tools afterwards.
@@ -1248,11 +1250,15 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
         // honoured by the SDK itself (streamText resolves
         // prepareStepResult.model), unlike toolChoice, which the Ollama
         // provider drops. From step 1 the real model runs as before.
-        return (
+        const step: FlowStepOverrides & { model?: LanguageModelV3 } =
           stepNumber === 0 && forcedSearchModel
             ? { ...stepOverrides, model: forcedSearchModel }
             : stepOverrides
-        ) as never
+        // Last, once the step's tool list and model are final.
+        return withAdvertisedTools(step, {
+          model: answeringModel,
+          defaultActiveTools: activeToolsList
+        }) as never
       }) as never,
       // No toolChoice forcing by default and no dedicated "done" tool —
       // matches upstream Morphic's proven pattern. The loop stops the moment

@@ -3,6 +3,7 @@ import { MockLanguageModelV3 } from 'ai/test'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { withAdvertisedTools } from '../advertised-tools'
 import {
   ANSWER_DEADLINE_MS,
   ANSWER_NOW_NOTE,
@@ -186,11 +187,11 @@ describe('enforceAnswerDeadline', () => {
     expect(answerNowResult('generateImage', {})).toHaveProperty('error')
   })
 
-  it('a call emitted anyway when activeTools is [] is never executed', async () => {
-    // Before ai 6.0.231 activeTools only stopped ADVERTISING tools and a call
-    // emitted anyway ran against the tools map (the wrapper refused it). Since
-    // 6.0.231 the SDK refuses it itself as a tool-error before the tools map;
-    // either way the real tool must not run.
+  it('actually stops the AI SDK executing a call when no tools are offered', async () => {
+    // Not offering tools does not stop a model emitting a call. The researcher
+    // hides them at the model (withAdvertisedTools), so the SDK still resolves
+    // the call and this wrapper answers it with the quiet notice. Passing
+    // `activeTools: []` instead would make ai >= 6.0.231 refuse it as an error.
     const realFetch = vi.fn(async () => ({ state: 'complete', results: [] }))
     let call = 0
     const model = new MockLanguageModelV3({
@@ -233,13 +234,21 @@ describe('enforceAnswerDeadline', () => {
       model,
       prompt: 'hi',
       tools: enforceAnswerDeadline(raw, () => true),
-      activeTools: [],
+      prepareStep: () =>
+        withAdvertisedTools(
+          { activeTools: [] },
+          { model, defaultActiveTools: ['fetch'] }
+        ) as never,
       stopWhen: stepCountIs(3)
     })
     expect(realFetch).not.toHaveBeenCalled()
-    expect(result.steps[0].toolResults).toEqual([])
-    expect(result.steps[0].content).toContainEqual(
-      expect.objectContaining({ type: 'tool-error', toolName: 'fetch' })
+    const toolResult = result.steps[0].toolResults[0] as { output: unknown }
+    expect(toolResult.output).toMatchObject({
+      answerNow: true,
+      notice: ANSWER_NOW_TOOL_NOTICE
+    })
+    expect(result.steps[0].content.some(p => p.type === 'tool-error')).toBe(
+      false
     )
     expect(result.text).toBe('## Answer')
   })

@@ -1,0 +1,173 @@
+import { generateText, stepCountIs, tool } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
+import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+
+import {
+  advertiseOnly,
+  isLanguageModelV3,
+  withAdvertisedTools
+} from '../advertised-tools'
+
+const USAGE = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 1, text: 1, reasoning: 0 }
+}
+
+/** Calls `fetch` once whatever it is offered, then answers. */
+function stubbornModel() {
+  return new MockLanguageModelV3({
+    doGenerate: [
+      {
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 't1',
+            toolName: 'fetch',
+            input: JSON.stringify({ url: 'https://a.example' })
+          }
+        ],
+        finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+        usage: USAGE,
+        warnings: []
+      },
+      {
+        content: [{ type: 'text', text: '## Answer' }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: USAGE,
+        warnings: []
+      }
+    ]
+  })
+}
+
+const offered = (m: MockLanguageModelV3) =>
+  m.doGenerateCalls.map(c => (c.tools ?? []).map(t => t.name))
+
+describe('isLanguageModelV3', () => {
+  it('accepts a v3 model object and nothing else', () => {
+    expect(isLanguageModelV3(new MockLanguageModelV3())).toBe(true)
+    expect(isLanguageModelV3('openai/gpt-4o')).toBe(false)
+    expect(isLanguageModelV3({ specificationVersion: 'v2' })).toBe(false)
+    expect(isLanguageModelV3(null)).toBe(false)
+    expect(isLanguageModelV3(undefined)).toBe(false)
+  })
+})
+
+describe('advertiseOnly', () => {
+  const tools = ['search', 'fetch'].map(name => ({
+    type: 'function' as const,
+    name,
+    inputSchema: { type: 'object' as const }
+  }))
+  const prompt = [
+    { role: 'user' as const, content: [{ type: 'text' as const, text: 'q' }] }
+  ]
+
+  it('sends the provider only the named tools, for streams and generations', async () => {
+    const base = new MockLanguageModelV3({
+      doGenerate: {
+        content: [],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: USAGE,
+        warnings: []
+      },
+      doStream: { stream: new ReadableStream() }
+    })
+    const model = advertiseOnly(base, ['fetch'])
+    await model.doGenerate({ prompt, tools })
+    await model.doStream({ prompt, tools })
+    for (const call of [base.doGenerateCalls[0], base.doStreamCalls[0]]) {
+      expect(call.tools?.map(t => t.name)).toEqual(['fetch'])
+      expect(call.prompt).toEqual(prompt)
+    }
+    // The caller's list is not mutated.
+    expect(tools).toHaveLength(2)
+  })
+
+  it('an empty list offers nothing; a call without tools stays without', async () => {
+    const base = new MockLanguageModelV3({
+      doStream: async () => ({ stream: new ReadableStream() })
+    })
+    const model = advertiseOnly(base, [])
+    await model.doStream({ prompt, tools })
+    await model.doStream({ prompt })
+    expect(base.doStreamCalls[0].tools).toEqual([])
+    expect(base.doStreamCalls[1].tools).toBeUndefined()
+  })
+
+  it('keeps the model identity', () => {
+    const base = new MockLanguageModelV3({ provider: 'p', modelId: 'm' })
+    expect(advertiseOnly(base, [])).toMatchObject({
+      specificationVersion: 'v3',
+      provider: 'p',
+      modelId: 'm'
+    })
+  })
+})
+
+describe('withAdvertisedTools', () => {
+  const ctx = (model: unknown) => ({ model, defaultActiveTools: ['fetch'] })
+
+  it('moves the restriction from activeTools to the step model', () => {
+    const base = new MockLanguageModelV3({ modelId: 'turn' })
+    const out = withAdvertisedTools(
+      { activeTools: [] as string[], system: 's' },
+      ctx(base)
+    )
+    // No activeTools: with one, the SDK would refuse the call by itself.
+    expect(out).not.toHaveProperty('activeTools')
+    expect(out.system).toBe('s')
+    expect((out.model as MockLanguageModelV3).modelId).toBe('turn')
+  })
+
+  it("wraps the step's own model when it has one", () => {
+    const own = new MockLanguageModelV3({ modelId: 'step' })
+    const out = withAdvertisedTools(
+      { model: own },
+      ctx(new MockLanguageModelV3({ modelId: 'turn' }))
+    )
+    expect((out.model as MockLanguageModelV3).modelId).toBe('step')
+  })
+
+  it('falls back to activeTools for a model it cannot wrap', () => {
+    expect(withAdvertisedTools({}, ctx('openai/gpt-4o'))).toEqual({
+      activeTools: ['fetch']
+    })
+    expect(
+      withAdvertisedTools({ activeTools: [] }, ctx('openai/gpt-4o'))
+    ).toEqual({ activeTools: [] })
+  })
+
+  it.each([
+    { name: "the step's list", step: { activeTools: ['other'] } },
+    { name: "the mode's list", step: {}, defaults: ['other'] }
+  ])(
+    'through the real SDK, a call outside $name reaches our execute',
+    async ({ step, defaults = ['fetch', 'other'] }) => {
+      const model = stubbornModel()
+      const execute = vi.fn(async () => ({ refused: true }))
+      const result = await generateText({
+        model,
+        prompt: 'hi',
+        tools: {
+          fetch: tool({ inputSchema: z.object({ url: z.string() }), execute }),
+          other: tool({ inputSchema: z.object({}) })
+        },
+        prepareStep: () =>
+          withAdvertisedTools(step, {
+            model,
+            defaultActiveTools: defaults
+          }) as never,
+        stopWhen: stepCountIs(3)
+      })
+      expect(offered(model)).toEqual([['other'], ['other']])
+      expect(execute).toHaveBeenCalledTimes(1)
+      expect(result.steps[0].toolResults[0]?.output).toEqual({ refused: true })
+      expect(result.steps[0].content.some(p => p.type === 'tool-error')).toBe(
+        false
+      )
+      expect(result.text).toBe('## Answer')
+    }
+  )
+})

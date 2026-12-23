@@ -185,9 +185,9 @@ type ExecutableTool = {
 /**
  * ENFORCE the deadline, not just advertise it.
  *
- * `applyAnswerDeadline` sets `activeTools: []`, but in AI SDK v6 that only stops
- * ADVERTISING tools: a call the model emits anyway is still executed against the
- * full `tools` map. So each tool's `execute` is wrapped here and, once
+ * `applyAnswerDeadline` sets `activeTools: []`, but the researcher only uses that
+ * to stop ADVERTISING tools (withAdvertisedTools, ./advertised-tools.ts): a call
+ * the model emits anyway is still executed against the full `tools` map. So each tool's `execute` is wrapped here and, once
  * `isPastDeadline()` is true, returns `answerNowResult` without running the
  * tool. Tools with no `execute` (client-side, e.g. askQuestion) pass through.
  *

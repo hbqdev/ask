@@ -32,8 +32,9 @@
  * fallback). Stages 2 and 3 count from the step search was actually withdrawn
  * at, which the researcher records.
  *
- * This is ADVERTISING, not enforcement (AI SDK v6 executes a call against the
- * full tools map whatever activeTools says). The cap's execute-side refusal in
+ * This is ADVERTISING, not enforcement: the researcher hides the tool at the
+ * model (withAdvertisedTools, ./advertised-tools.ts), and a call made anyway
+ * still runs against the full tools map. The cap's execute-side refusal in
  * lib/tools/search.ts stays the backstop for a model that calls search anyway,
  * and such a call is what triggers stage 2.
  */
