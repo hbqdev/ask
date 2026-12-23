@@ -87,7 +87,7 @@ interface ActionButtonsProps {
   onSelectPrompt: (prompt: string) => void
   onCategoryClick: (category: string) => void
   onActiveCategoryChange?: (active: boolean) => void
-  inputRef?: React.RefObject<HTMLTextAreaElement>
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>
   className?: string
 }
 

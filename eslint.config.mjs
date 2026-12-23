@@ -33,7 +33,11 @@ export default defineConfig([
           groups: importSortGroups
         }
       ],
-      'simple-import-sort/exports': 'error'
+      'simple-import-sort/exports': 'error',
+      // eslint-plugin-react-hooks 7.1 (eslint-config-next 16.5) turned this
+      // on as an error; 10 existing effects trip it. Kept visible as a
+      // warning until those effects are refactored one by one.
+      'react-hooks/set-state-in-effect': 'warn'
     }
   },
   globalIgnores([

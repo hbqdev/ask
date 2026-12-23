@@ -186,9 +186,11 @@ describe('enforceAnswerDeadline', () => {
     expect(answerNowResult('generateImage', {})).toHaveProperty('error')
   })
 
-  it('actually stops the AI SDK executing a call when activeTools is []', async () => {
-    // This is the bug: activeTools only stops ADVERTISING tools. A model that
-    // emits a call anyway still gets it executed against the tools map.
+  it('a call emitted anyway when activeTools is [] is never executed', async () => {
+    // Before ai 6.0.231 activeTools only stopped ADVERTISING tools and a call
+    // emitted anyway ran against the tools map (the wrapper refused it). Since
+    // 6.0.231 the SDK refuses it itself as a tool-error before the tools map;
+    // either way the real tool must not run.
     const realFetch = vi.fn(async () => ({ state: 'complete', results: [] }))
     let call = 0
     const model = new MockLanguageModelV3({
@@ -235,8 +237,10 @@ describe('enforceAnswerDeadline', () => {
       stopWhen: stepCountIs(3)
     })
     expect(realFetch).not.toHaveBeenCalled()
-    const toolResult = result.steps[0].toolResults[0] as { output: unknown }
-    expect(toolResult.output).toMatchObject({ answerNow: true })
+    expect(result.steps[0].toolResults).toEqual([])
+    expect(result.steps[0].content).toContainEqual(
+      expect.objectContaining({ type: 'tool-error', toolName: 'fetch' })
+    )
     expect(result.text).toBe('## Answer')
   })
 })

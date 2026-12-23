@@ -307,6 +307,16 @@ const outputs = (steps: Steps) =>
   )
 const capRefusals = (steps: Steps) =>
   outputs(steps).filter(o => o?.searchLimitReached === true).length
+// Since ai 6.0.231 the SDK itself refuses a call to a tool outside the step's
+// activeTools: it never reaches the tools map (so neither the cap nor the
+// answer-now wrapper sees it) and is recorded as a tool-error.
+const sdkRefusals = (step: Steps[number], toolName: string) =>
+  step.content.filter(
+    p =>
+      p.type === 'tool-error' &&
+      p.toolName === toolName &&
+      String(p.error).includes('unavailable tool')
+  ).length
 const searchCallsMade = (steps: Steps) =>
   steps.flatMap(s => s.toolCalls).filter(c => c?.toolName === 'search').length
 
@@ -382,11 +392,10 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     ])
     expect(text).toBe('## Answer')
     expect(steps).toHaveLength(5)
-    // Step 2 ran without search; the tool's own cap refused the call.
+    // Step 2 ran without search; the SDK refused the call (not offered).
     expect(state.advertised[2]).not.toContain('search')
-    expect(steps[2].toolResults[0]?.output).toMatchObject({
-      searchLimitReached: true
-    })
+    expect(sdkRefusals(steps[2], 'search')).toBe(1)
+    expect(steps[2].toolResults).toEqual([])
     // Steps 3-4: no tools, the answer-now note once, and not the withdrawal
     // note ("answer now" says it all; quality's would offer fetch).
     for (const i of [3, 4]) {
@@ -394,9 +403,10 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
       expect(answerNowNotes(state.systems[i])).toBe(1)
       expect(count(state.systems[i], NOTE)).toBe(0)
     }
-    // Step 3's call was refused without reaching the search tool.
-    expect(state.searchCalls).toBe(4)
-    expect(steps[3].toolResults[0]?.output).toMatchObject({ answerNow: true })
+    // Steps 2-3's calls were refused without reaching the search tool.
+    expect(state.searchCalls).toBe(3)
+    expect(sdkRefusals(steps[3], 'search')).toBe(1)
+    expect(steps[3].toolResults).toEqual([])
 
     expect(logLines(log, '[search-cap] search withdrawn')).toEqual([
       withdrawnLog(2, 3)
@@ -449,16 +459,15 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     expect(searchCallsMade(steps)).toBe(13)
     // The overshoot (5 rounds on a budget of 3) is a separate decision.
     expect(state.realSearches).toBe(5)
-    // Step 2: withdrawn with the note; its 4 calls refused by the tool's cap.
+    // Step 2: withdrawn with the note; its 4 calls refused by the SDK.
     expect(state.advertised[2]).not.toContain('search')
     expect(count(state.systems[2], NOTE)).toBe(1)
-    expect(capRefusals(steps)).toBe(4)
+    expect(sdkRefusals(steps[2], 'search')).toBe(4)
     // Step 3: answer-now; its 4 calls refused before reaching the tool.
     expect(state.advertised[3]).toEqual([])
-    expect(
-      steps[3].toolResults.every(r => (r?.output as any)?.answerNow === true)
-    ).toBe(true)
-    expect(state.searchCalls).toBe(9)
+    expect(sdkRefusals(steps[3], 'search')).toBe(4)
+    expect(steps[3].toolResults).toEqual([])
+    expect(state.searchCalls).toBe(5)
     expect(logLines(log, '[search-cap] search withdrawn')).toEqual([
       withdrawnLog(2, 5)
     ])
@@ -477,10 +486,15 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     expect(text).toBe('## Answer')
     expect(steps).toHaveLength(4)
     // Step 1's skip and repeat ran nothing: 2 of 3 rounds after it.
-    expect(steps[1].toolResults.map(r => r?.output)).toEqual([
-      expect.objectContaining({ note: expect.stringContaining('Skipped') }),
-      expect.objectContaining({ duplicateQuery: true })
-    ])
+    // Order-insensitive: the SDK records parallel results as they settle.
+    const step1 = steps[1].toolResults.map(r => r?.output)
+    expect(step1).toHaveLength(2)
+    expect(step1).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ note: expect.stringContaining('Skipped') }),
+        expect.objectContaining({ duplicateQuery: true })
+      ])
+    )
     expect(state.advertised[2]).toContain('search')
     expect(count(state.systems[2], NOTE)).toBe(0)
     // Step 2's real search spends the last round; step 3 offers no search.
@@ -648,7 +662,8 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     expect(text).toBe('## Answer')
     // Only the 4 fetches on offered steps ran; every later one was refused.
     expect(state.fetchCalls).toBe(4)
-    expect(steps[6].toolResults[0]?.output).toMatchObject({ answerNow: true })
+    expect(sdkRefusals(steps[6], 'fetch')).toBe(1)
+    expect(steps[6].toolResults).toEqual([])
     for (const tools of state.advertised.slice(6)) {
       expect(tools).toEqual([])
     }
