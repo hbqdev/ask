@@ -1,7 +1,12 @@
 import type { UIMessageChunk } from 'ai'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { peekStartChunk } from '../resumable-chat-transport'
+import {
+  peekStartChunk,
+  ResumableChatTransport,
+  toPlainError,
+  withPlainErrors
+} from '../resumable-chat-transport'
 
 function streamOf(chunks: UIMessageChunk[]) {
   return new ReadableStream<UIMessageChunk>({
@@ -50,5 +55,68 @@ describe('peekStartChunk', () => {
   it('handles an empty stream', async () => {
     const out = await peekStartChunk(streamOf([]), () => {})
     expect(await drain(out)).toEqual([])
+  })
+})
+
+describe('toPlainError', () => {
+  it('turns a TypeError into an Error with its message and cause', () => {
+    const lost = new TypeError('network error')
+    const plain = toPlainError(lost) as Error
+    expect(plain).not.toBeInstanceOf(TypeError)
+    expect(plain.message).toBe('network error')
+    expect(plain.cause).toBe(lost)
+  })
+
+  it('returns any other error as is', () => {
+    const abort = new DOMException('aborted', 'AbortError')
+    expect(toPlainError(abort)).toBe(abort)
+    expect(toPlainError('x')).toBe('x')
+  })
+})
+
+describe('withPlainErrors', () => {
+  it('passes every value through, then closes', async () => {
+    const chunks: UIMessageChunk[] = [{ type: 'start' }, { type: 'finish' }]
+    expect(await drain(withPlainErrors(streamOf(chunks)))).toEqual(chunks)
+  })
+
+  it('fails with the plain form of the stream error', async () => {
+    const lost = new TypeError('network error')
+    const failing = new ReadableStream({ pull: c => c.error(lost) })
+    const read = withPlainErrors(failing).getReader().read()
+    await expect(read).rejects.toMatchObject({ name: 'Error', cause: lost })
+  })
+
+  it('cancels the source', async () => {
+    const cancel = vi.fn()
+    await withPlainErrors(new ReadableStream({ cancel })).cancel('left')
+    expect(cancel).toHaveBeenCalledWith('left')
+  })
+})
+
+describe('ResumableChatTransport', () => {
+  const send = (fetch: () => Promise<Response>) =>
+    new ResumableChatTransport({ fetch }, {}).sendMessages({
+      chatId: 'c1',
+      messages: [],
+      trigger: 'submit-message',
+      messageId: undefined,
+      abortSignal: undefined
+    })
+
+  it('a request that never connects also fails with a plain Error', async () => {
+    const lost = new TypeError('Failed to fetch')
+    await expect(send(() => Promise.reject(lost))).rejects.toMatchObject({
+      name: 'Error',
+      message: 'Failed to fetch',
+      cause: lost
+    })
+  })
+
+  it('hands back the response stream', async () => {
+    const stream = await send(
+      async () => new Response('data: {"type":"start"}\n\n')
+    )
+    expect(await drain(stream)).toEqual([{ type: 'start' }])
   })
 })

@@ -50,7 +50,7 @@ ASK=/home/nightfury/selfhosted/ask
 # instead of silently drifting; experiments there should run on the same
 # sidecar versions they'll be ported onto.
 ASK_LAB=/home/nightfury/selfhosted/ask-flow
-DEGOOG=/home/nightfury/selfhosted/degoog
+DEGOOG=${DEGOOG:-/home/nightfury/selfhosted/degoog}
 PUBLIC_SEARXNG=/home/nightfury/selfhosted/searxng
 
 DRY_RUN=false
@@ -131,6 +131,90 @@ search_redis_probe() { # <container>
   timeout 30 docker exec "$1" node -e "$PROBE_JS" 2>/dev/null || echo "000 docker exec failed"
 }
 
+# ---------------------------------------------------------------------------
+# Rollback, for the stacks without the Ask app (degoog, public searxng).
+#
+# They follow upstream :latest unattended, so a bad release would otherwise
+# stay up until someone noticed. Before pulling, every running image is noted
+# and tagged fleet-rollback/<stack>-<service>:previous (one tag per service:
+# a shared one ends up on whichever image came last, and an untagged image is
+# pruned). If the update then fails its checks, those images are put back.
+# Ask's own stacks are left alone: their app is built here, not pulled, and
+# rolling back a database or redis under it is a decision for a person.
+# ---------------------------------------------------------------------------
+VERIFY_SETTLE=${VERIFY_SETTLE:-20}
+VERIFY_RETRY_WAIT=${VERIFY_RETRY_WAIT:-5}
+HOME_IP=73.162.193.80
+
+# "<service> <image ref> <image id>" for every container of the stack.
+running_images() { # <files> <project>
+  docker compose $1 -p "$2" ps -q 2>/dev/null |
+    xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}} {{.Image}}' 2>/dev/null
+}
+
+# The lines of <running_images output> whose ref now points at another image.
+changed_images() { # <running_images output>
+  local svc ref id
+  while read -r svc ref id; do
+    [[ -n "$id" && "$(docker image inspect "$ref" --format '{{.Id}}' 2>/dev/null)" != "$id" ]] && echo "$svc $ref $id"
+  done <<<"$1"
+}
+
+# Keep each outgoing image under its own tag, safe from image prunes.
+keep_previous() { # <stack> <changed_images output>
+  local svc ref id
+  while read -r svc ref id; do
+    [[ -n "$id" ]] && docker tag "$id" "fleet-rollback/$1-$svc:previous"
+  done <<<"$2"
+}
+
+# Point the refs back at the outgoing images and recreate.
+restore_previous() { # <files> <project> <changed_images output>
+  local svc ref id
+  while read -r svc ref id; do
+    [[ -n "$id" ]] && docker tag "$id" "$ref"
+  done <<<"$3"
+  docker compose $1 -p "$2" up -d 2>&1 | tail -6 | sed 's/^/  /'
+}
+
+# The address a gluetun container leaves from. Not ipinfo.io: it refuses many
+# Mullvad exits, which would read as a dead tunnel (and roll back a good
+# update).
+exit_ip() { # <gluetun container>
+  local u ip
+  for u in https://www.cloudflare.com/cdn-cgi/trace https://icanhazip.com https://ifconfig.co/ip; do
+    ip=$(docker exec "$1" wget -qO- --timeout=5 "$u" 2>/dev/null |
+      grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)
+    [[ -n "$ip" ]] && { echo "$ip"; return 0; }
+  done
+  return 1
+}
+
+# Every HEALTH url answers 200, and a stack behind a VPN still leaves through
+# it: one that comes back on the residential IP still "works", so a 200 alone
+# does not prove the tunnel survived. Failures are added to `failed`.
+verify_stack() { # <name> <files> <project>
+  local url code gluetun ip
+  for url in ${HEALTH[$1]}; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url" 2>/dev/null)
+    if [[ "$code" == "200" ]]; then
+      printf '   ok   %-42s %s\n' "$url" "$code"
+    else
+      printf '   FAIL %-42s %s\n' "$url" "${code:-timeout}"
+      failed+=("$1:$url")
+    fi
+  done
+  gluetun="$(docker compose $2 -p "$3" ps -q gluetun 2>/dev/null)"
+  [[ -z "$gluetun" ]] && return
+  ip="$(exit_ip "$gluetun")"
+  if [[ "$ip" == "$HOME_IP" || -z "$ip" ]]; then
+    echo "   FAIL tunnel not up — egress is '${ip:-unknown}'"
+    failed+=("$1:tunnel")
+  else
+    echo "   ok   tunnel egress $ip"
+  fi
+}
+
 for entry in "${STACKS[@]}"; do
   IFS='|' read -r name dir project files <<<"$entry"
   [[ "$ONLY" != "all" && "$ONLY" != "$name" ]] && continue
@@ -149,6 +233,8 @@ for entry in "${STACKS[@]}"; do
     docker compose $files -p "$project" config --images 2>/dev/null | sed 's/^/    /'
     continue
   fi
+
+  images_before="$(running_images "$files" "$project")"
 
   echo "-- pulling"
   # Judge the pull by compose's OWN exit status (PIPESTATUS[0]), read right
@@ -171,10 +257,18 @@ for entry in "${STACKS[@]}"; do
   sidecars_before="$(sidecar_state "$files" "$project")"
   app_before="$( [[ -n "$app" ]] && app_started "$app")"
 
+  # What a rollback would put back; empty for an Ask stack (see above).
+  outgoing=""
+  if [[ -z "$app" ]]; then
+    outgoing="$(changed_images "$images_before")"
+    keep_previous "$name" "$outgoing"
+  fi
+  failures_before=${#failed[@]}
+
   echo "-- recreating"
   if ! docker compose $files -p "$project" up -d 2>&1 | tail -6 | sed 's/^/  /'; then
     failed+=("$name:up")
-    continue
+    [[ -z "$outgoing" ]] && continue
   fi
 
   # An Ask stack whose sidecars changed under a running app: restart the app
@@ -201,16 +295,8 @@ for entry in "${STACKS[@]}"; do
   fi
 
   echo "-- verifying"
-  sleep 20
-  for url in ${HEALTH[$name]}; do
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url" 2>/dev/null)
-    if [[ "$code" == "200" ]]; then
-      printf '   ok   %-42s %s\n' "$url" "$code"
-    else
-      printf '   FAIL %-42s %s\n' "$url" "${code:-timeout}"
-      failed+=("$name:$url")
-    fi
-  done
+  sleep "$VERIFY_SETTLE"
+  verify_stack "$name" "$files" "$project"
 
   # The homepage answering 200 does not prove search works (2026-09-27: it
   # did, while every first search hung on a wedged Redis client). Probe the
@@ -221,7 +307,7 @@ for entry in "${STACKS[@]}"; do
     for attempt in 1 2 3; do
       probe="$(search_redis_probe "$app")"
       [[ "$probe" == 200* || "$probe" == 405* ]] && break
-      sleep 5
+      sleep "$VERIFY_RETRY_WAIT"
     done
     case "$probe" in
       200*) printf '   ok   %-42s %s\n' "search redis probe" "$probe" ;;
@@ -233,16 +319,16 @@ for entry in "${STACKS[@]}"; do
     esac
   fi
 
-  # A stack behind a VPN that comes back on the residential IP still "works",
-  # so a 200 alone does not prove the tunnel survived. Check it explicitly.
-  gluetun="$(docker compose $files -p "$project" ps -q gluetun 2>/dev/null)"
-  if [[ -n "$gluetun" ]]; then
-    exit_ip=$(docker exec "$gluetun" wget -qO- --timeout=15 https://ipinfo.io/ip 2>/dev/null)
-    if [[ "$exit_ip" == "73.162.193.80" || -z "$exit_ip" ]]; then
-      echo "   FAIL tunnel not up — egress is '${exit_ip:-unknown}' (residential)"
-      failed+=("$name:tunnel")
+  if [[ -n "$outgoing" ]] && ((${#failed[@]} > failures_before)); then
+    echo "-- the update failed its checks; rolling back"
+    restore_previous "$files" "$project" "$outgoing"
+    sleep "$VERIFY_SETTLE"
+    failures_before=${#failed[@]}
+    verify_stack "$name" "$files" "$project"
+    if ((${#failed[@]} > failures_before)); then
+      failed+=("$name:rollback-failed")
     else
-      echo "   ok   tunnel egress $exit_ip"
+      failed+=("$name:rolled-back")
     fi
   fi
 done

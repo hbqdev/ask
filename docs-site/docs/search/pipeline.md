@@ -204,8 +204,8 @@ flowchart TD
     The researcher reads the same counter, so the withdrawal line can show more rounds than the
     budget (`rounds 5/3`).
 
-  *Why inside the tool:* in AI SDK v6, `activeTools` only controls which tool
-  definitions are *advertised* to the model. Execution resolves against the
+  *Why inside the tool:* `activeTools` only controls which tool definitions are
+  *advertised* to the model (`lib/agents/advertised-tools.ts`). Execution resolves against the
   full `tools` map, so a withheld tool can still run. Only code inside
   `execute` can actually enforce a budget. *Why it exists:* on prod, balanced
   turns looped up to 7 search calls (≈15s of fan-out plus ≈57s of the model

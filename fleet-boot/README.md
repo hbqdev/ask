@@ -69,6 +69,10 @@ Deployed to all four hosts; enabled at boot only on .231 (bare metal). On the WS
   `GET /api/advanced-search` probe, run inside the app container — since
   2026-09-27, when a recreated redis wedged the running app's clients and
   every first search hung while the homepage still answered 200.
+  For `degoog` and `public-searxng` (no Ask app), the outgoing images are kept
+  as `fleet-rollback/<stack>-<service>:previous`, and an update that fails its
+  checks is rolled back to them: the run still exits 1 and reports
+  `<stack>:rolled-back` (or `rollback-failed`). Tests: `update-images.test.sh`.
 - `update-ask.sh` + `fleet-update-ask.{service,timer}` — on NightFuryX (.17),
   Sundays 04:30: runs `update-images.sh` for `ask-lab` (canary), `ask-prod`,
   `ask-staging`. Logs to `/home/nightfury/selfhosted/logs/update-ask.log`.

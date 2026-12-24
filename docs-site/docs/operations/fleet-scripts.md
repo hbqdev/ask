@@ -362,14 +362,14 @@ hostname is not in Mullvad's list; `0` otherwise.
 **Purpose.** Pull newer images for the *sidecars* of a stack, recreate with the VPN overlay,
 restart the Ask app if a sidecar changed under it, verify, then reclaim. `--ignore-buildable`
 skips Ask's own image (built from source), so this never updates the app code
-(`fleet-boot/update-images.sh:145-163`).
+(`fleet-boot/update-images.sh:218-252`).
 
 **Args.** `./update-images.sh [--dry-run] [ask-prod|ask-staging|ask-lab|degoog|public-searxng|all]`.
 The `ask-lab` entry (added 2026-09-24, `fleet-boot/update-images.sh:52,64,74`) recreates the lab
 from its own `ask-flow` worktree with project `ask-stack-lab` and the lab VPN overlay. It exists
 so that lab experiments run on the same sidecar versions they will later be ported onto.
 
-**App restart after a sidecar recreate** (since 2026-09-27, `:81-132`, `:170-201`). `up -d`
+**App restart after a sidecar recreate** (since 2026-09-27, `:81-132`, `:268-296`). `up -d`
 recreates any sidecar whose image changed (redis, postgres, searxng, gluetun, kokoro) but leaves
 the running `ask` container alone, and the app keeps long-lived connections to those sidecars.
 On 2026-09-27 a recreated redis wedged the app's Redis clients and every balanced/quality first
@@ -389,7 +389,7 @@ attachments, while a recreate is what can strand prod off `ask-stack_default`
 drops any in-flight turn, which at 04:30 on a Sunday is acceptable. Postgres is a sidecar too,
 so a new `pgvector` image also restarts the app.
 
-**Verification** (`:203-247`): after a 20 s wait, each stack's URLs must return 200 (prod
+**Verification** (`:196`, `:297-322`): after a 20 s wait, each stack's URLs must return 200 (prod
 `:3738` + its SearXNG UI `:3741`; staging `:3739` + `:3740`; lab `:3742` + `:3743`; degoog
 `:4444` + `nogoog.hbqnexus.win`; public SearXNG `:8127` + `search.hbqnexus.win`). For an Ask
 stack it then runs the **search-path Redis probe**: `docker exec <app> node -e …` fetches
@@ -398,10 +398,11 @@ stack it then runs the **search-path Redis probe**: `docker exec <app> node -e �
 in the log. It tries up to 3 times, 5 s apart, because the route's client connects lazily:
 `200` → `ok   search redis probe …`; `405` (an app build older than the probe) → `WARN … not
 verified`; anything else → `FAIL` and `<stack>:search-redis`. Finally, if the stack has a
-gluetun, its egress must not be the residential IP. The homepage alone proves nothing about
+gluetun, its egress must not be the residential IP (asked of Cloudflare, then icanhazip and
+ifconfig.co; not ipinfo.io, which refuses many Mullvad exits). The homepage alone proves nothing about
 search: on 2026-09-27 it answered 200 while every first search hung.
 
-**A failed pull** (since 2026-09-29, `:153-168`). The pull runs as
+**A failed pull** (since 2026-09-29, `:239-256`). The pull runs as
 `docker compose … pull --ignore-buildable | grep … | sed …`, and the script reads compose's own
 exit status from `PIPESTATUS[0]` right after it (the pipeline's status would be `grep`'s, which
 is 1 on empty output). A non-zero status prints
@@ -412,8 +413,17 @@ still serves. Later stacks still run. Before this fix the status was never check
 pull failure on 2026-09-27 ended with `All stacks updated and verified.`
 ([known issue](/history/known-issues#image-pull-failures-are-swallowed-by-update-images-sh)).
 
+**Rollback** (since 2026-12-23, `:135`, `:322-333`), for `degoog` and `public-searxng` only. They
+follow upstream `:latest` unattended, so before recreating, each changed image is tagged
+`fleet-rollback/<stack>-<service>:previous` (one tag per service, safe from the nightly prune).
+If the recreate, a URL or the tunnel check then fails, those images are put back, the stack is
+recreated and checked again, and the run reports `<stack>:rolled-back`, or
+`<stack>:rollback-failed` when the old images fail too. Ask's own stacks are never rolled back
+by the script: undoing a database or Redis upgrade under a running app needs a person. Tests:
+`fleet-boot/update-images.test.sh`.
+
 **Exit codes.** `0` all verified (or dry run); `1` any `nodir` / `pull` / `up` / `app-restart` /
-`app-health` / URL / `search-redis` / `tunnel` failure, listed as `FAILED: …` (`:263-267`).
+`app-health` / URL / `search-redis` / `tunnel` failure, listed as `FAILED: …` (`:349-352`). A rolled-back update also exits `1`.
 
 **Does updating lose settings?** No — everything authored is on a bind mount or named
 volume; only anonymous volumes holding regenerated config/cache are discarded

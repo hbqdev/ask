@@ -467,7 +467,7 @@ that stack rebuilt. Untracked files in a worktree also ship in its image.
 
 ### A tool the model should not call still gets called
 
-`activeTools` only advertises tools; the AI SDK executes against the full `tools` map. Withhold
+`activeTools` only advertises tools; calls run against the full `tools` map. Withhold
 the tool from the map to block it.
 → [Models & reasoning › `activeTools` does not block a tool](/search/models-reasoning#activetools-does-not-block-a-tool)
 

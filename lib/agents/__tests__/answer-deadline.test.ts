@@ -3,6 +3,7 @@ import { MockLanguageModelV3 } from 'ai/test'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
+import { withAdvertisedTools } from '../advertised-tools'
 import {
   ANSWER_DEADLINE_MS,
   ANSWER_NOW_NOTE,
@@ -186,9 +187,11 @@ describe('enforceAnswerDeadline', () => {
     expect(answerNowResult('generateImage', {})).toHaveProperty('error')
   })
 
-  it('actually stops the AI SDK executing a call when activeTools is []', async () => {
-    // This is the bug: activeTools only stops ADVERTISING tools. A model that
-    // emits a call anyway still gets it executed against the tools map.
+  it('actually stops the AI SDK executing a call when no tools are offered', async () => {
+    // Not offering tools does not stop a model emitting a call. The researcher
+    // hides them at the model (withAdvertisedTools), so the SDK still resolves
+    // the call and this wrapper answers it with the quiet notice. Passing
+    // `activeTools: []` instead would make ai >= 6.0.231 refuse it as an error.
     const realFetch = vi.fn(async () => ({ state: 'complete', results: [] }))
     let call = 0
     const model = new MockLanguageModelV3({
@@ -231,12 +234,22 @@ describe('enforceAnswerDeadline', () => {
       model,
       prompt: 'hi',
       tools: enforceAnswerDeadline(raw, () => true),
-      activeTools: [],
+      prepareStep: () =>
+        withAdvertisedTools(
+          { activeTools: [] },
+          { model, defaultActiveTools: ['fetch'] }
+        ) as never,
       stopWhen: stepCountIs(3)
     })
     expect(realFetch).not.toHaveBeenCalled()
     const toolResult = result.steps[0].toolResults[0] as { output: unknown }
-    expect(toolResult.output).toMatchObject({ answerNow: true })
+    expect(toolResult.output).toMatchObject({
+      answerNow: true,
+      notice: ANSWER_NOW_TOOL_NOTICE
+    })
+    expect(result.steps[0].content.some(p => p.type === 'tool-error')).toBe(
+      false
+    )
     expect(result.text).toBe('## Answer')
   })
 })

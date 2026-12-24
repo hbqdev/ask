@@ -18,7 +18,7 @@ RUN ln -s /repo/docs-site/node_modules /repo/node_modules \
  && bun run gen \
  && bun run docs:build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 COPY <<'NGINX' /etc/nginx/conf.d/default.conf
 server {
   listen 80;

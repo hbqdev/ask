@@ -25,6 +25,12 @@ export interface ResumeHooks {
  * dropping the partial first, a resume after a real disconnect shows every
  * part twice. And a 204 is a silent no-op in the SDK, which left a stale
  * partial on screen when the turn finished while the client was away.
+ *
+ * A dropped connection is reported as a plain Error (withPlainErrors): since
+ * ai 6.0.352 the SDK keeps the partial of a turn that ended in a network
+ * TypeError and resumes on top of THAT copy, whatever onReplayStart removed.
+ * DefaultChatTransport's resumeStreamIsReplay would reset it, but useChat
+ * (@ai-sdk/react 3.0.355) wraps the transport without passing it on.
  */
 export class ResumableChatTransport<
   M extends UIMessage
@@ -36,6 +42,16 @@ export class ResumableChatTransport<
     super(options)
   }
 
+  async sendMessages(
+    options: Parameters<DefaultChatTransport<M>['sendMessages']>[0]
+  ): Promise<ReadableStream<UIMessageChunk>> {
+    try {
+      return withPlainErrors(await super.sendMessages(options))
+    } catch (error) {
+      throw toPlainError(error)
+    }
+  }
+
   async reconnectToStream(
     options: Parameters<DefaultChatTransport<M>['reconnectToStream']>[0]
   ): Promise<ReadableStream<UIMessageChunk> | null> {
@@ -44,8 +60,42 @@ export class ResumableChatTransport<
       this.hooks.onNothingToResume?.()
       return null
     }
-    return peekStartChunk(stream, id => this.hooks.onReplayStart?.(id))
+    return peekStartChunk(withPlainErrors(stream), id =>
+      this.hooks.onReplayStart?.(id)
+    )
   }
+}
+
+/**
+ * A TypeError (how fetch reports a lost connection) as an Error with the same
+ * message, which the SDK does not treat as a disconnect to continue from. Any
+ * other error, an AbortError included, is returned as is.
+ */
+export function toPlainError(error: unknown): unknown {
+  return error instanceof TypeError
+    ? new Error(error.message, { cause: error })
+    : error
+}
+
+/** The same stream, failing with toPlainError of its error. */
+export function withPlainErrors<T>(
+  stream: ReadableStream<T>
+): ReadableStream<T> {
+  const reader = stream.getReader()
+  return new ReadableStream<T>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        controller.error(toPlainError(error))
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason)
+    }
+  })
 }
 
 /**

@@ -620,11 +620,14 @@ as low-cost insurance (lab `77333dce`, staging `a2e9c60e`, prod `91bda83f`).
 
 ## `activeTools` does not block a tool
 
-In AI SDK v6 (`ai@^6`), `activeTools`, both on the agent and when returned
-from `prepareStep`, only filters which tool **definitions are sent to the
-model**. Execution looks the tool up in the **full `tools` map** and never
-checks `activeTools`. A tool left out of `activeTools` is still callable. This
-was observed on the lab: with `activeTools: []`, kimi-k2.6 still emitted a
+In Ask, a step's `activeTools` list only filters which tool **definitions are
+sent to the model**. Execution looks the tool up in the **full `tools` map**, so
+a tool left out of the list is still callable. Up to `ai` 6.0.230 the SDK itself
+worked this way. Newer versions refuse such a call as a `tool-error`, which would
+show an error row and drop our "answer now" result, so the researcher does not
+give the SDK `activeTools`: `withAdvertisedTools` (`lib/agents/advertised-tools.ts`)
+hides the tools at the step's model instead. A withdrawn tool that is called anyway
+is refused quietly by our own `execute` wrappers. This was observed on the lab: with `activeTools: []`, kimi-k2.6 still emitted a
 `search` call and the SDK ran it. With `maxSteps: 1`, the result was a
 zero-character answer after 32s. Also, `ai-sdk-ollama` silently drops
 `toolChoice`, so `toolChoice: 'none'` is not a substitute.

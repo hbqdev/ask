@@ -248,6 +248,9 @@ claiming "the TTL lets a late returner replay" was wrong.)
   replay starts at the turn's first chunk and `useChat` appends a resumed turn on top of
   the last assistant message, so the partial copy must be removed first or every
   text/reasoning part appears twice.
+- It also turns a lost connection's `TypeError` into a plain `Error` (`toPlainError`). The
+  AI SDK (6.0.352) keeps its own copy of the partial after a network `TypeError` and resumes
+  on top of that, which would double the answer whatever the client dropped.
 - On 204 (`onNothingToResume`) the client reloads from `GET /api/chat/[chatId]/messages`
   if it was resuming an in-flight turn or the last message on screen is the user's.
   `reloadPersisted` retries up to 3 times (the stream can report done a moment before

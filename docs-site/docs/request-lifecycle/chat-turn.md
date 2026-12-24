@@ -339,8 +339,9 @@ The tools map (`researcher.ts:960`) always contains **every** tool:
 [generateImage], todoWrite`.
 
 ::: danger activeTools is advertising, not enforcement
-In AI SDK v6, `activeTools` only filters which tool *definitions* are sent to the
-provider. Execution looks up `tools[toolName]` in the **full** map. A model that
+A step's `activeTools` only filters which tool *definitions* are sent to the
+provider (`withAdvertisedTools`, `lib/agents/advertised-tools.ts`; the SDK is not given the
+list, because `ai` >= 6.0.231 would turn such a call into an error). Execution looks up `tools[toolName]` in the **full** map. A model that
 calls a tool it was not offered still gets it executed. Ask relies on this on
 purpose (the `search` escape hatch in `stable-knowledge` mode). If a turn must
 **not** call a tool, remove it from the `tools` map — an unknown tool name does not

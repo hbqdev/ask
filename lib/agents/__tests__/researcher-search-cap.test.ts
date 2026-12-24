@@ -9,8 +9,11 @@ import {
   vi
 } from 'vitest'
 
-import { buildSearchWithdrawnNote } from '../../tools/search-rounds'
-import { ANSWER_NOW_NOTE } from '../answer-deadline'
+import {
+  buildSearchRoundCapNotice,
+  buildSearchWithdrawnNote
+} from '../../tools/search-rounds'
+import { ANSWER_NOW_NOTE, ANSWER_NOW_TOOL_NOTICE } from '../answer-deadline'
 import { getCitationReminderText } from '../citation-reminder'
 import { createResearcher } from '../researcher'
 
@@ -57,6 +60,7 @@ const state = vi.hoisted(() => ({
   searchCalls: 0,
   realSearches: 0,
   fetchCalls: 0,
+  fetchFails: false,
   advertised: [] as string[][],
   systems: [] as string[],
   lastMessages: [] as unknown[],
@@ -258,6 +262,7 @@ vi.mock('../../tools/fetch', async () => {
         inputSchema: z.object({ url: z.string() }),
         async execute({ url }: { url: string }) {
           state.fetchCalls++
+          if (state.fetchFails) throw new Error('fetch backend down')
           return {
             state: 'complete' as const,
             query: '',
@@ -270,9 +275,10 @@ vi.mock('../../tools/fetch', async () => {
   }
 })
 
-async function runTurn(
+async function startTurn(
   script: Step[],
-  searchMode: 'balanced' | 'quality' = 'balanced'
+  searchMode: 'balanced' | 'quality' = 'balanced',
+  needsSources = true
 ) {
   state.script = script
   const agent = await createResearcher({
@@ -280,12 +286,16 @@ async function runTurn(
     searchMode,
     alwaysSearch: false,
     skipSearch: false,
-    needsSources: true,
+    needsSources,
     currentChatId: 'chat-search-cap-test'
   })
-  const result = await agent.stream({
+  return agent.stream({
     messages: [{ role: 'user', content: 'the user question' }]
   })
+}
+
+async function runTurn(...args: Parameters<typeof startTurn>) {
+  const result = await startTurn(...args)
   await result.consumeStream()
   return { steps: await result.steps, text: await result.text }
 }
@@ -307,6 +317,19 @@ const outputs = (steps: Steps) =>
   )
 const capRefusals = (steps: Steps) =>
   outputs(steps).filter(o => o?.searchLimitReached === true).length
+// A refused call must come back as our quiet output, never as a tool-error (an
+// error row in the UI). ai >= 6.0.231 would raise one for any call outside
+// `activeTools`, which is why the researcher hides tools at the model instead
+// (lib/agents/advertised-tools.ts).
+const toolErrors = (steps: Steps) =>
+  steps.flatMap(s => s.content).filter(p => p.type === 'tool-error').length
+const answerNowRefusals = (step: Steps[number]) =>
+  outputs([step]).filter(o => o?.answerNow === true).length
+/** The last message model call `n` got (its tool results) carries `text`. */
+const modelReads = (n: number, text: string) =>
+  JSON.stringify(state.lastMessages[n]).includes(
+    JSON.stringify(text).slice(1, -1)
+  )
 const searchCallsMade = (steps: Steps) =>
   steps.flatMap(s => s.toolCalls).filter(c => c?.toolName === 'search').length
 
@@ -326,6 +349,7 @@ beforeEach(() => {
   state.searchCalls = 0
   state.realSearches = 0
   state.fetchCalls = 0
+  state.fetchFails = false
   state.advertised.length = 0
   state.systems.length = 0
   state.lastMessages.length = 0
@@ -396,7 +420,12 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     }
     // Step 3's call was refused without reaching the search tool.
     expect(state.searchCalls).toBe(4)
-    expect(steps[3].toolResults[0]?.output).toMatchObject({ answerNow: true })
+    expect(answerNowRefusals(steps[3])).toBe(1)
+    expect(state.realSearches).toBe(3)
+    expect(toolErrors(steps)).toBe(0)
+    // The next step reads each refusal's instruction as the tool result.
+    expect(modelReads(3, buildSearchRoundCapNotice(3, false))).toBe(true)
+    expect(modelReads(4, ANSWER_NOW_TOOL_NOTICE)).toBe(true)
 
     expect(logLines(log, '[search-cap] search withdrawn')).toEqual([
       withdrawnLog(2, 3)
@@ -455,10 +484,9 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     expect(capRefusals(steps)).toBe(4)
     // Step 3: answer-now; its 4 calls refused before reaching the tool.
     expect(state.advertised[3]).toEqual([])
-    expect(
-      steps[3].toolResults.every(r => (r?.output as any)?.answerNow === true)
-    ).toBe(true)
+    expect(answerNowRefusals(steps[3])).toBe(4)
     expect(state.searchCalls).toBe(9)
+    expect(toolErrors(steps)).toBe(0)
     expect(logLines(log, '[search-cap] search withdrawn')).toEqual([
       withdrawnLog(2, 5)
     ])
@@ -477,10 +505,15 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     expect(text).toBe('## Answer')
     expect(steps).toHaveLength(4)
     // Step 1's skip and repeat ran nothing: 2 of 3 rounds after it.
-    expect(steps[1].toolResults.map(r => r?.output)).toEqual([
-      expect.objectContaining({ note: expect.stringContaining('Skipped') }),
-      expect.objectContaining({ duplicateQuery: true })
-    ])
+    // Order-insensitive: the SDK records parallel results as they settle.
+    const step1 = steps[1].toolResults.map(r => r?.output)
+    expect(step1).toHaveLength(2)
+    expect(step1).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ note: expect.stringContaining('Skipped') }),
+        expect.objectContaining({ duplicateQuery: true })
+      ])
+    )
     expect(state.advertised[2]).toContain('search')
     expect(count(state.systems[2], NOTE)).toBe(0)
     // Step 2's real search spends the last round; step 3 offers no search.
@@ -648,10 +681,79 @@ describe('createResearcher — search withdrawn as soon as the budget is spent',
     expect(text).toBe('## Answer')
     // Only the 4 fetches on offered steps ran; every later one was refused.
     expect(state.fetchCalls).toBe(4)
-    expect(steps[6].toolResults[0]?.output).toMatchObject({ answerNow: true })
+    expect(answerNowRefusals(steps[6])).toBe(1)
+    expect(toolErrors(steps)).toBe(0)
     for (const tools of state.advertised.slice(6)) {
       expect(tools).toEqual([])
     }
     expect(logLines(log, '[search-cap] 4 tool steps')).toEqual([POST_CAP_LOG])
+  })
+
+  // The same UI stream feeds the live web and mobile clients, stream resume
+  // and the saved message, so an error chunk here is an error row everywhere.
+  async function uiChunks(script: Step[]) {
+    const result = await startTurn(script)
+    const chunks: {
+      type: string
+      errorText?: string
+      output?: unknown
+      preliminary?: boolean
+    }[] = []
+    for await (const chunk of result.toUIMessageStream({
+      onError: e => String(e)
+    })) {
+      chunks.push(chunk as (typeof chunks)[number])
+    }
+    return chunks
+  }
+  const errorChunks = (chunks: Awaited<ReturnType<typeof uiChunks>>) =>
+    chunks.filter(c =>
+      ['tool-input-error', 'tool-output-error', 'error'].includes(c.type)
+    )
+
+  it('refused calls to withdrawn tools reach the client as outputs, not errors', async () => {
+    const chunks = await uiChunks([
+      'search',
+      ['search', 'search'],
+      'search', // withdrawn: the cap's refusal
+      ['search', 'fetch'], // answer-now: the wrapper's refusals
+      'answer'
+    ])
+    expect(errorChunks(chunks)).toEqual([])
+    const outs = chunks.filter(
+      c => c.type === 'tool-output-available' && !c.preliminary
+    )
+    expect(
+      outs.filter(c => (c.output as any)?.searchLimitReached === true)
+    ).toHaveLength(1)
+    expect(
+      outs.filter(c => (c.output as any)?.answerNow === true)
+    ).toHaveLength(2)
+    expect(state.realSearches).toBe(3)
+    expect(state.fetchCalls).toBe(0)
+  })
+
+  it('a genuine tool failure still reaches the client as an error', async () => {
+    state.fetchFails = true
+    const chunks = await uiChunks(['fetch', 'answer'])
+    expect(errorChunks(chunks)).toEqual([
+      expect.objectContaining({
+        type: 'tool-output-error',
+        errorText: expect.stringContaining('fetch backend down')
+      })
+    ])
+  })
+
+  it('stable-knowledge: search is not offered but still runs when called (escape hatch)', async () => {
+    const { steps, text } = await runTurn(
+      ['search', 'answer'],
+      'balanced',
+      false
+    )
+    expect(state.advertised[0]).toContain('calculate')
+    expect(state.advertised[0]).not.toContain('search')
+    expect(state.realSearches).toBe(1)
+    expect(toolErrors(steps)).toBe(0)
+    expect(text).toBe('## Answer')
   })
 })

@@ -144,8 +144,8 @@ The research agent is a `ToolLoopAgent` built in `createResearcher`
 8. **Test** in `lib/tools/__tests__/<name>.test.ts`, then try it on the lab.
 
 ::: danger `activeTools` is advertising, not enforcement
-`activeTools: activeToolsList` (`researcher.ts:1093`) only controls which tools are **described
-to the model**. The AI SDK (v6) executes any tool call against the full `tools` map, so a model
+`activeToolsList` (applied by `withAdvertisedTools`, `lib/agents/advertised-tools.ts`) only
+controls which tools are **described to the model**. The AI SDK executes any tool call against the full `tools` map, so a model
 that names a non-advertised tool still runs it. The stable-knowledge mode relies on this on
 purpose: `search` is not advertised but stays in the map as an escape hatch
 (`researcher.ts:154-157`, `:748-754`; that mode is only reachable with `ALWAYS_SEARCH=off`). **To actually block a tool, leave it out of the map**
