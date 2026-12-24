@@ -82,6 +82,8 @@ export function matchesShortcut(
   event: KeyboardEvent,
   shortcut: ShortcutDefinition
 ): boolean {
+  // Chrome's autofill dispatches keydown events that have no `key`.
+  if (!event.key) return false
   if (event.repeat) return false
   if (event.altKey) return false
   const shiftMatch = shortcut.ignoreShift
