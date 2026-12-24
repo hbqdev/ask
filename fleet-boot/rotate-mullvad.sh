@@ -146,7 +146,24 @@ lookup() { # name -> entry, or empty
   return 1
 }
 
-exit_ip() { docker exec "$1" wget -qO- --timeout=15 https://ipinfo.io/ip 2>/dev/null; }
+# Several sources, first answer wins. NOT ipinfo.io alone: it returns 403 to a lot
+# of Mullvad exits. Verified 2026-12-19 on one account at one moment:
+# 23.234.111.208 got "HTTP/1.1 403 Forbidden" while 155.2.191.32 got 200. A
+# single-source check therefore reads a WORKING tunnel as "no egress", which
+# matters beyond a bad status line: in `pin`/`city`, check_egress failing exits
+# before the dependent container is force-recreated, leaving it on a stale
+# namespace -- the exact failure this script's header warns about.
+# 3 sources x 5s keeps the worst case at the 15s of the single call this replaced;
+# wait_egress() calls this up to 20 times and must not get slower.
+exit_ip() {
+  local c="$1" u ip
+  for u in https://www.cloudflare.com/cdn-cgi/trace https://icanhazip.com https://ifconfig.co/ip; do
+    ip=$(docker exec "$c" wget -qO- --timeout=5 "$u" 2>/dev/null \
+         | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)
+    [[ -n "$ip" ]] && { echo "$ip"; return 0; }
+  done
+  return 1
+}
 
 current_server() { # gluetun container -> the effective server filter
   # Hostnames are empty by default now: every stack selects at random across a
