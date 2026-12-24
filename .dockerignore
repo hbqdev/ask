@@ -12,3 +12,8 @@ selfhosted/
 # Standalone VitePress docs site: built by docs-site/Dockerfile, not part of
 # the Ask image.
 docs-site/
+
+# Installed and built inside the image. `COPY . .` would otherwise overwrite the
+# fresh install with the worktree's own, possibly months-old, copy.
+node_modules/
+.next/
