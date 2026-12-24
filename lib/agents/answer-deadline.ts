@@ -189,7 +189,8 @@ type ExecutableTool = {
  * to stop ADVERTISING tools (withAdvertisedTools, ./advertised-tools.ts): a call
  * the model emits anyway is still executed against the full `tools` map. So each tool's `execute` is wrapped here and, once
  * `isPastDeadline()` is true, returns `answerNowResult` without running the
- * tool. Tools with no `execute` (client-side, e.g. askQuestion) pass through.
+ * tool. Tools with no `execute` pass through: askQuestion, the only one, is
+ * refused by refuseUnlessOffered (./advertised-tools.ts).
  *
  * Before the deadline the original `execute` is returned as-is — including an
  * async generator's iterable — so streaming tools behave exactly as before.

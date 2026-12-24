@@ -11,6 +11,7 @@ import type { DynamicToolPart } from '@/lib/types/dynamic-tools'
 import { cn } from '@/lib/utils'
 import {
   collapseSkippedToolCalls,
+  isRefusedQuestion,
   isSkippedToolCalls,
   type SkippedToolCalls
 } from '@/lib/utils/skipped-tool-calls'
@@ -93,7 +94,7 @@ function isRenderablePart(part: MessagePart): boolean {
   if (isReasoningPart(part) || isTextPart(part)) {
     return part.text.trim().length > 0
   }
-  return true
+  return !isRefusedQuestion(part)
 }
 
 type Props = {
@@ -369,7 +370,8 @@ export function ResearchProcessSection({
 }: Props) {
   const allParts = (partsOverride ?? (message.parts || [])) as MessagePart[]
 
-  // Filter out empty reasoning/text parts to avoid incorrect grouping
+  // Filter out empty reasoning/text parts (and refused questions, which the
+  // user was never asked) to avoid incorrect grouping
   const filteredParts = allParts.filter(isRenderablePart)
   const filteredMessageParts = ((message.parts || []) as MessagePart[]).filter(
     isRenderablePart

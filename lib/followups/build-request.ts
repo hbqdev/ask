@@ -1,6 +1,7 @@
 import { stripSpecBlocks } from '@/lib/render/strip-spec-blocks'
 import type { UIMessage } from '@/lib/types/ai'
 import { getTextFromParts } from '@/lib/utils/message-utils'
+import { isRefusedQuestion } from '@/lib/utils/skipped-tool-calls'
 
 import type { FollowupRequest } from './types'
 
@@ -24,7 +25,9 @@ export function buildFollowupRequest(
 ): FollowupRequest | null {
   if (message.role !== 'assistant') return null
   const parts = message.parts ?? []
-  if (parts.some(part => part.type === 'tool-askQuestion')) return null
+  if (parts.some(p => p.type === 'tool-askQuestion' && !isRefusedQuestion(p))) {
+    return null
+  }
 
   let lastTool = -1
   parts.forEach((part, i) => {

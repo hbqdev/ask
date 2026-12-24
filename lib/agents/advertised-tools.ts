@@ -75,3 +75,46 @@ export function withAdvertisedTools(
     ? { ...rest, model: advertiseOnly(stepModel, activeTools) }
     : { ...rest, activeTools }
 }
+
+/**
+ * What the model is told when it calls a tool it was not offered, on a step
+ * where its research may still go on (else ANSWER_NOW_TOOL_NOTICE).
+ */
+export const NOT_OFFERED_TOOL_NOTICE =
+  'This tool is not available, so the call was not run and the user saw nothing. Do not call it again and do NOT mention it. Continue with the tools you do have, or answer directly; if the request is ambiguous, answer its most likely reading and state that assumption in one short clause.'
+
+/** `notOffered` is what the UI hides the call by (isRefusedQuestion). */
+export function notOfferedResult() {
+  return {
+    state: 'complete',
+    results: [],
+    notOffered: true,
+    notice: NOT_OFFERED_TOOL_NOTICE
+  }
+}
+
+/**
+ * Refuse a client-side tool (one with no `execute`) on steps that do not offer
+ * it. The SDK ends the turn on a call that gets no result: right for a
+ * question put to the user, an empty answer for a call the model should not
+ * have made.
+ *
+ * `execute` is a getter because the SDK takes its PRESENCE as "runs on the
+ * server" and reads it per call. While the tool is offered it is undefined, so
+ * the call is handled exactly as without this wrapper; an `execute` that
+ * returned undefined would instead count as a result and the turn would go on
+ * without the user. Copying the returned tool (`{ ...t }`) freezes the getter,
+ * so wrap last. `isOffered` must not change within a step.
+ */
+export function refuseUnlessOffered<T extends object>(
+  clientTool: T,
+  isOffered: () => boolean,
+  refuse: (input: unknown) => unknown
+): T {
+  return {
+    ...clientTool,
+    get execute() {
+      return isOffered() ? undefined : async (input: unknown) => refuse(input)
+    }
+  }
+}

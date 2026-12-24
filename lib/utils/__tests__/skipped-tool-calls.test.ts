@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   collapseSkippedToolCalls,
+  isRefusedQuestion,
   type SkippedToolCalls,
   skippedToolCallsLabel
 } from '../skipped-tool-calls'
@@ -401,5 +402,33 @@ describe('skippedToolCallsLabel', () => {
     expect(skippedToolCallsLabel({ ...base, searches: 2 })).toBe(
       'Research limit reached — 2 extra searches skipped'
     )
+  })
+})
+
+describe('isRefusedQuestion', () => {
+  const live = { type: 'tool-askQuestion', state: 'output-available' }
+  const reloaded = { type: 'dynamic-tool', toolName: 'askQuestion' }
+
+  it.each([live, reloaded])('recognises both refusals ($type)', part => {
+    expect(isRefusedQuestion({ ...part, output: { answerNow: true } })).toBe(
+      true
+    )
+    expect(isRefusedQuestion({ ...part, output: { notOffered: true } })).toBe(
+      true
+    )
+  })
+
+  it.each([
+    ['pending', { type: 'tool-askQuestion', state: 'input-available' }],
+    ['answered', { ...live, output: { selectedOptions: ['A'] } }],
+    ['skipped', { ...live, output: { declined: true, skipped: true } }],
+    ['another tool', { type: 'tool-fetch', output: { answerNow: true } }],
+    [
+      'another dynamic tool',
+      { ...reloaded, toolName: 'recall', output: { answerNow: true } }
+    ],
+    ['no part', undefined]
+  ])('is false for %s', (_name, part) => {
+    expect(isRefusedQuestion(part)).toBe(false)
   })
 })

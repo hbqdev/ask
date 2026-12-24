@@ -61,6 +61,22 @@ describe('buildFollowupRequest', () => {
     expect(buildFollowupRequest(a, [user('u', 'q'), a], 'c')).toBeNull()
   })
 
+  it('ignores a question the server refused: the user was never asked', () => {
+    const a = assistant('a', [
+      {
+        type: 'tool-askQuestion',
+        toolCallId: 't1',
+        state: 'output-available',
+        output: { answerNow: true }
+      },
+      { type: 'text', text: '## Answer' }
+    ])
+    expect(buildFollowupRequest(a, [user('u', 'q'), a], 'c')).toMatchObject({
+      question: 'q',
+      answer: '## Answer'
+    })
+  })
+
   it('returns null for empty answer text', () => {
     const a = assistant('a', [{ type: 'text', text: '   ' }])
     expect(buildFollowupRequest(a, [user('u', 'q'), a], 'c')).toBeNull()

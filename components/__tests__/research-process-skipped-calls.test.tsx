@@ -1,7 +1,7 @@
 import React from 'react'
 
-import { render, screen } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { UIMessage } from '@/lib/types/ai'
 
@@ -135,5 +135,95 @@ describe('ResearchProcessSection — refused calls, real rows', () => {
         'Search limit reached — 4 extra searches and 1 page read skipped'
       )
     ).toBeInTheDocument()
+  })
+})
+
+describe('ResearchProcessSection — askQuestion, real rows', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const question = {
+    toolCallId: 'q1',
+    input: {
+      question: 'Which model?',
+      options: [{ value: 'large', label: 'Large' }],
+      allowsInput: false
+    }
+  }
+
+  test.each([
+    { type: 'tool-askQuestion' },
+    { type: 'dynamic-tool', toolName: 'askQuestion' }
+  ])('a refused question leaves no trace ($type)', shape => {
+    const refused = {
+      ...question,
+      ...shape,
+      state: 'output-available',
+      output: { state: 'complete', results: [], notOffered: true }
+    }
+    renderTurn([realSearch('s1', 'mistral benchmarks'), refused])
+    expect(screen.getByText('mistral benchmarks')).toBeInTheDocument()
+    expect(screen.getByText('Completed 1 step')).toBeInTheDocument()
+    expect(screen.queryByText('Which model?')).not.toBeInTheDocument()
+    expect(screen.queryByText(/askQuestion/)).not.toBeInTheDocument()
+  })
+
+  test('nothing at all renders when the refused question is the only step', () => {
+    const { container } = renderTurn([
+      {
+        ...question,
+        type: 'tool-askQuestion',
+        state: 'output-available',
+        output: { answerNow: true }
+      }
+    ])
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  test('a question put to the user still renders its card, before and after the reply', () => {
+    // The card's checkboxes measure themselves; jsdom has no ResizeObserver.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const pending = {
+      ...question,
+      type: 'tool-askQuestion',
+      state: 'input-available'
+    }
+    const addToolResult = vi.fn()
+    const parts = [pending] as any[]
+    const { unmount } = render(
+      <ResearchProcessSection
+        message={{ id: 'm', role: 'assistant', parts } as UIMessage}
+        messageId="m"
+        getIsOpen={() => false}
+        onOpenChange={() => {}}
+        addToolResult={addToolResult}
+        parts={parts}
+      />
+    )
+    fireEvent.click(screen.getByLabelText('Large'))
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }))
+    expect(addToolResult).toHaveBeenCalledWith({
+      toolCallId: 'q1',
+      result: expect.objectContaining({ selectedOptions: ['Large'] })
+    })
+    unmount()
+
+    renderTurn([
+      {
+        ...pending,
+        state: 'output-available',
+        output: { selectedOptions: ['Large'], inputText: '' }
+      }
+    ])
+    expect(screen.getByText('Which model?')).toBeInTheDocument()
+    expect(screen.getByText('Selected: Large')).toBeInTheDocument()
   })
 })
