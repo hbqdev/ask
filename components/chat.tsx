@@ -45,6 +45,7 @@ import { getTextFromParts } from '@/lib/utils/message-utils'
 
 import { useClientSettingValue } from '@/hooks/use-client-setting'
 import { useFileDropzone } from '@/hooks/use-file-dropzone'
+import { useResumeOnReturn } from '@/hooks/use-resume-on-return'
 
 import { ChatMessages } from './chat-messages'
 import { ChatPanel } from './chat-panel'
@@ -190,6 +191,10 @@ export function Chat({
   // replaced from the server if there's nothing live to resume.
   const resumingInFlightRef = useRef(false)
   const reloadPersistedRef = useRef<() => void>(() => {})
+  // A dropped connection not shown to the user because the turn is being
+  // resumed; shown after all if neither a replay nor a saved answer is found.
+  const heldErrorRef = useRef<Error | null>(null)
+  const willResumeRef = useRef<(error: Error) => boolean>(() => false)
   // Transport reconnect hooks. They run only inside the transport's async
   // resume path (never during render), reading live values through the refs.
   const [resumeHooks] = useState<ResumeHooks>(() => ({
@@ -198,6 +203,7 @@ export function Chat({
     // drop our partial copy of that same message first, or every
     // text/reasoning part shows twice.
     onReplayStart: replayId => {
+      heldErrorRef.current = null
       if (!replayId) return
       setMessagesRef.current(current => {
         const last = current[current.length - 1]
@@ -343,6 +349,11 @@ export function Chat({
     },
     onError: error => {
       isStreamingRef.current = false
+      if (willResumeRef.current(error)) {
+        heldErrorRef.current = error
+        return
+      }
+      heldErrorRef.current = null
       const publicError = toPublicErrorPayload(error)
 
       if (publicError.type === 'rate-limit') {
@@ -378,43 +389,53 @@ export function Chat({
   // finds no live stream). Retries briefly: the stream can report done a
   // moment before onFinish has saved the answer. Applied only if the user
   // hasn't started anything new meanwhile and the saved copy ends in an
-  // answer — otherwise what's on screen is kept.
-  const reloadPersisted = useCallback(async () => {
+  // answer to the question on screen — otherwise what's on screen is kept.
+  // False when no such answer was found.
+  const reloadPersisted = useCallback(async (): Promise<boolean> => {
     const targetChatId = chatId
     const before = messagesRef.current
     const beforeLastId = before[before.length - 1]?.id
+    const questionId = before.findLast(m => m.role === 'user')?.id
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, 1000))
       try {
         const res = await fetch(`/api/chat/${targetChatId}/messages`, {
           cache: 'no-store'
         })
-        if (!res.ok) return
+        if (!res.ok) return false
         const { messages: saved } = (await res.json()) as {
           messages?: UIMessage[]
         }
-        if (!Array.isArray(saved) || saved.length === 0) return
+        if (!Array.isArray(saved) || saved.length === 0) return false
         if (saved[saved.length - 1].role !== 'assistant') continue
+        // The question never reached the server: its copy would drop it.
+        if (questionId && !saved.some(m => m.id === questionId)) continue
         const now = messagesRef.current
         if (
           statusRef.current === 'streaming' ||
           statusRef.current === 'submitted' ||
           now[now.length - 1]?.id !== beforeLastId
         ) {
-          return
+          return true
         }
         setMessages(saved)
         clearError()
-        return
+        return true
       } catch {
-        return
+        return false
       }
     }
+    return false
   }, [chatId, setMessages, clearError])
   useEffect(() => {
     setMessagesRef.current = setMessages
     statusRef.current = status
-    reloadPersistedRef.current = () => void reloadPersisted()
+    reloadPersistedRef.current = () =>
+      void reloadPersisted().then(found => {
+        const held = heldErrorRef.current
+        heldErrorRef.current = null
+        if (held && !found) toast.error(toPublicErrorPayload(held).error)
+      })
   }, [setMessages, status, reloadPersisted])
 
   // Resume the stream when the tab returns to the foreground. On mobile,
@@ -426,33 +447,36 @@ export function Chat({
   // server instead. `resume:true` above covers navigation; this covers tab
   // refocus, which doesn't remount. Gated to a turn that was actually in flight
   // when we left, and to the visible Chat instance (Ask tolerates duplicate
-  // mounts — mirrors the offsetParent guards elsewhere).
-  const streamInFlightRef = useRef(false)
+  // mounts — mirrors the offsetParent guards elsewhere). Chats started from
+  // home (no providedId) resume too: their row is created when the first turn
+  // starts, and resume is keyed by chatId alone.
+  const isOnScreen = useCallback(
+    () => Boolean(scrollContainerRef.current?.offsetParent),
+    []
+  )
+  const resumeInFlightTurn = useCallback(() => {
+    resumingInFlightRef.current = true
+    // The drop is being recovered from: don't show it under the answer.
+    clearError()
+    void resumeStream()
+  }, [clearError, resumeStream])
+  const { willResume, cancel: cancelResumeOnReturn } = useResumeOnReturn({
+    enabled: !isGuest,
+    chatId,
+    status,
+    error,
+    isOnScreen,
+    resume: resumeInFlightTurn
+  })
   useEffect(() => {
-    // Chats started from home (no providedId) resume too: their row is created
-    // when the first turn starts, and resume is keyed by chatId alone.
-    if (isGuest) return
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        streamInFlightRef.current =
-          status === 'streaming' || status === 'submitted'
-        return
-      }
-      if (document.visibilityState !== 'visible') return
-      if (!scrollContainerRef.current?.offsetParent) return
-      if (!streamInFlightRef.current) return
-      if (status === 'streaming' || status === 'submitted') return
-      streamInFlightRef.current = false
-      resumingInFlightRef.current = true
-      void resumeStream()
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    window.addEventListener('focus', onVisibilityChange)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      window.removeEventListener('focus', onVisibilityChange)
-    }
-  }, [isGuest, status, resumeStream])
+    willResumeRef.current = willResume
+  }, [willResume])
+  // The user moved on from the turn: neither resume it nor report its drop.
+  const abandonTurn = useCallback(() => {
+    cancelResumeOnReturn()
+    heldErrorRef.current = null
+  }, [cancelResumeOnReturn])
+  useEffect(() => abandonTurn, [chatId, abandonTurn])
 
   // Reset to a fresh home chat when the chat currently on screen is deleted.
   // The deleters (chat header menu, sidebar item) can't reach this component's
@@ -490,11 +514,12 @@ export function Chat({
   // generating and persist in full.
   const handleStop = useCallback(() => {
     userStopRequestedRef.current = true
+    abandonTurn()
     stop()
     if (!isGuest) {
       void fetch(`/api/chat/${chatId}/stop`, { method: 'POST' }).catch(() => {})
     }
-  }, [stop, isGuest, chatId])
+  }, [stop, isGuest, chatId, abandonTurn])
 
   // Report this instance's in-flight turn so the sidebar holds any refresh
   // until it settles (see lib/streaming/stream-activity.ts).
@@ -526,6 +551,7 @@ export function Chat({
       }
 
       isStreamingRef.current = true
+      abandonTurn()
       // Read BEFORE sending: whether this chat already had a turn, i.e. its row
       // exists. A chat started from home has no providedId, but from its second
       // send on it is an existing chat like any other.
@@ -562,7 +588,8 @@ export function Chat({
       isCurrentAdaptiveModeAuthBlocked,
       showAdaptiveModeAuthModal,
       providedId,
-      chatId
+      chatId,
+      abandonTurn
     ]
   )
 
@@ -574,6 +601,7 @@ export function Chat({
       }
 
       isStreamingRef.current = true
+      abandonTurn()
       try {
         return await regenerate(...args)
       } catch (error) {
@@ -581,7 +609,12 @@ export function Chat({
         throw error
       }
     },
-    [regenerate, isCurrentAdaptiveModeAuthBlocked, showAdaptiveModeAuthModal]
+    [
+      regenerate,
+      isCurrentAdaptiveModeAuthBlocked,
+      showAdaptiveModeAuthModal,
+      abandonTurn
+    ]
   )
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {

@@ -49,7 +49,12 @@ import {
   NO_FOLLOWUP_SUGGESTIONS_RULE,
   UNTRUSTED_CONTENT_RULE
 } from './prompts/search-mode-prompts'
-import { isLanguageModelV3, withAdvertisedTools } from './advertised-tools'
+import {
+  isLanguageModelV3,
+  notOfferedResult,
+  refuseUnlessOffered,
+  withAdvertisedTools
+} from './advertised-tools'
 import {
   buildForcedSearchInput,
   createForcedSearchModel,
@@ -60,6 +65,7 @@ import {
 } from './always-search'
 import {
   ANSWER_DEADLINE_MS,
+  answerNowResult,
   applyAnswerDeadline,
   enforceAnswerDeadline
 } from './answer-deadline'
@@ -1016,6 +1022,26 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
         )
     )
 
+    // askQuestion has no `execute` to wrap, and an unanswered call ends the
+    // turn, so a call on a step that did not offer it left the user with no
+    // answer. Set by prepareStep from the step's final tool list.
+    let questionOffered = false
+    // Absent when the turn's tools map withholds it.
+    if (tools.askQuestion) {
+      tools.askQuestion = refuseUnlessOffered(
+        tools.askQuestion,
+        () => questionOffered,
+        input => {
+          console.log(
+            `[ask-question] refused askQuestion call on a step that did not offer it (chat=${currentChatId ?? '?'})`
+          )
+          return pastAnswerDeadline() || searchCapAnswerNow
+            ? answerNowResult('askQuestion', input)
+            : notOfferedResult()
+        }
+      )
+    }
+
     // Control-flow variant (lib/agents/flows). `baseline` is a no-op and is
     // the control arm; every other variant reshapes the loop itself rather
     // than tuning it. See flows/types.ts for what a variant may and may not do.
@@ -1254,6 +1280,9 @@ Treat each exactly like a \`search\` or \`fetch\` result from this turn: ${docCi
           stepNumber === 0 && forcedSearchModel
             ? { ...stepOverrides, model: forcedSearchModel }
             : stepOverrides
+        questionOffered = (step.activeTools ?? activeToolsList).includes(
+          'askQuestion'
+        )
         // Last, once the step's tool list and model are final.
         return withAdvertisedTools(step, {
           model: answeringModel,

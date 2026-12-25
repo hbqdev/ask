@@ -180,3 +180,24 @@ export function skippedToolCallsLabel({
   }
   return `${lead} — ${items.join(' and ')} skipped`
 }
+
+/**
+ * An `askQuestion` call the server refused because the model was not offered
+ * the tool (refuseUnlessOffered in lib/agents/advertised-tools.ts). The user was
+ * never asked anything, so it must not render as an answered question card,
+ * nor count as the message asking one. Live it is `tool-askQuestion`; a
+ * reloaded turn has it as a `dynamic-tool`.
+ */
+export function isRefusedQuestion(part: unknown): boolean {
+  const { type, toolName, output } = (part ?? {}) as PartView & {
+    toolName?: unknown
+  }
+  if (
+    type !== 'tool-askQuestion' &&
+    !(type === 'dynamic-tool' && toolName === 'askQuestion')
+  ) {
+    return false
+  }
+  const flags = (output ?? {}) as { answerNow?: unknown; notOffered?: unknown }
+  return flags.answerNow === true || flags.notOffered === true
+}

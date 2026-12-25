@@ -2,6 +2,7 @@ import type { UIMessageChunk } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  isConnectionDrop,
   peekStartChunk,
   ResumableChatTransport,
   toPlainError,
@@ -118,5 +119,22 @@ describe('ResumableChatTransport', () => {
       async () => new Response('data: {"type":"start"}\n\n')
     )
     expect(await drain(stream)).toEqual([{ type: 'start' }])
+  })
+})
+
+describe('isConnectionDrop', () => {
+  // Chrome, Safari and Firefox word a lost connection differently.
+  it.each(['network error', 'Load failed', 'Error in input stream'])(
+    'is true for a lost connection as the transport reports it (%s)',
+    message => {
+      expect(isConnectionDrop(toPlainError(new TypeError(message)))).toBe(true)
+    }
+  )
+
+  it('is false for a server error, a bug in a callback, an abort and nothing', () => {
+    expect(isConnectionDrop(new Error('rate limit'))).toBe(false)
+    expect(isConnectionDrop(new TypeError('x is undefined'))).toBe(false)
+    expect(isConnectionDrop(new DOMException('gone', 'AbortError'))).toBe(false)
+    expect(isConnectionDrop(undefined)).toBe(false)
   })
 })

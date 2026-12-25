@@ -305,7 +305,8 @@ tool the model can call — it only ever appears this way. Details:
 | `research` / quality | | quality prompt | + todoWrite | 100 |
 
 `generateImage` is added in every mode when image generation is configured **and**
-there is a user id. `askQuestion` is in the tools map but never advertised.
+there is a user id. `askQuestion` is in the tools map but never advertised, so a call to it is
+refused quietly and the turn goes on (`refuseUnlessOffered`, `lib/agents/advertised-tools.ts`).
 
 **Forced first search (`ALWAYS_SEARCH`, default on).** On a `research` turn, step 0 is a
 web search that the answering model does not choose:

@@ -6,6 +6,9 @@ import { z } from 'zod'
 import {
   advertiseOnly,
   isLanguageModelV3,
+  NOT_OFFERED_TOOL_NOTICE,
+  notOfferedResult,
+  refuseUnlessOffered,
   withAdvertisedTools
 } from '../advertised-tools'
 
@@ -170,4 +173,60 @@ describe('withAdvertisedTools', () => {
       expect(result.text).toBe('## Answer')
     }
   )
+})
+
+describe('notOfferedResult', () => {
+  it('is a quiet result carrying the UI flag and the instruction', () => {
+    expect(notOfferedResult()).toEqual({
+      state: 'complete',
+      results: [],
+      notOffered: true,
+      notice: NOT_OFFERED_TOOL_NOTICE
+    })
+  })
+})
+
+describe('refuseUnlessOffered', () => {
+  // Client-side: no `execute`, so the SDK stops and waits for the user.
+  const plain = tool({ inputSchema: z.object({ url: z.string() }) })
+  const run = async (fetchTool: typeof plain) => {
+    const { steps, text } = await generateText({
+      model: stubbornModel(),
+      prompt: 'hi',
+      tools: { fetch: fetchTool },
+      stopWhen: stepCountIs(3)
+    })
+    return { text, contents: steps.map(s => s.content) }
+  }
+
+  it('offered: the SDK handles a call exactly as for the plain tool', async () => {
+    const refuse = vi.fn()
+    const wrapped = refuseUnlessOffered(plain, () => true, refuse)
+    expect(wrapped.execute).toBeUndefined()
+    const result = await run(wrapped)
+    expect(result).toEqual(await run(plain))
+    expect(result.contents).toHaveLength(1)
+    expect(refuse).not.toHaveBeenCalled()
+  })
+
+  it('not offered: the call gets the refusal and the loop goes on', async () => {
+    const refuse = vi.fn(() => ({ refused: true }))
+    const result = await run(refuseUnlessOffered(plain, () => false, refuse))
+    expect(result.text).toBe('## Answer')
+    expect(result.contents[0]).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-result',
+        output: { refused: true }
+      })
+    )
+    expect(refuse).toHaveBeenCalledExactlyOnceWith({ url: 'https://a.example' })
+  })
+
+  it('follows isOffered from one step to the next', () => {
+    let offered = false
+    const wrapped = refuseUnlessOffered(plain, () => offered, vi.fn())
+    expect(wrapped.execute).toBeTypeOf('function')
+    offered = true
+    expect(wrapped.execute).toBeUndefined()
+  })
 })

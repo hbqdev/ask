@@ -3,15 +3,15 @@
     "ask": "ask-prod",
     "ingestor": "ingestor"
   },
-  "count": 701,
+  "count": 702,
   "coverage": {
-    "files": 701,
-    "withPurpose": 701,
+    "files": 702,
+    "withPurpose": 702,
     "header": 195,
-    "jsdoc": 53,
+    "jsdoc": 54,
     "derived": 61,
     "override": 392,
-    "documented": 378
+    "documented": 379
   },
   "kinds": {
     "dockerfile": 3,
@@ -30,7 +30,7 @@
     "db-schema": 4,
     "systemd-unit": 7,
     "ops-script": 21,
-    "hook": 12,
+    "hook": 13,
     "python-module": 11,
     "test-helper": 3,
     "instrumentation": 1,
@@ -2295,7 +2295,9 @@
       "usedBy": [
         "components/chat.tsx"
       ],
-      "tests": [],
+      "tests": [
+        "components/__tests__/chat-resume-on-return.test.tsx"
+      ],
       "docs": [
         {
           "page": "/operations/analytics",
@@ -2328,7 +2330,8 @@
         "components/chat.tsx"
       ],
       "tests": [
-        "components/__tests__/chat-panel.test.tsx"
+        "components/__tests__/chat-panel.test.tsx",
+        "components/__tests__/chat-resume-on-return.test.tsx"
       ],
       "docs": [
         {
@@ -2420,7 +2423,9 @@
         "app/search/[id]/page.tsx",
         "app/search/page.tsx"
       ],
-      "tests": [],
+      "tests": [
+        "components/__tests__/chat-resume-on-return.test.tsx"
+      ],
       "docs": [
         {
           "page": "/getting-started/overview",
@@ -2735,7 +2740,9 @@
       "usedBy": [
         "components/chat.tsx"
       ],
-      "tests": [],
+      "tests": [
+        "components/__tests__/chat-resume-on-return.test.tsx"
+      ],
       "docs": []
     },
     {
@@ -2789,7 +2796,9 @@
       "usedBy": [
         "components/chat.tsx"
       ],
-      "tests": [],
+      "tests": [
+        "components/__tests__/chat-resume-on-return.test.tsx"
+      ],
       "docs": []
     },
     {
@@ -8418,6 +8427,34 @@
       ]
     },
     {
+      "path": "hooks/use-resume-on-return.ts",
+      "dir": "hooks",
+      "area": "hooks",
+      "project": "ask",
+      "kind": "hook",
+      "purpose": "Resume a turn that was in flight when the tab was hidden, at most once per return.",
+      "purposeSource": "jsdoc",
+      "exports": [
+        "useResumeOnReturn"
+      ],
+      "methods": [],
+      "route": null,
+      "usedBy": [
+        "components/chat.tsx"
+      ],
+      "tests": [
+        "hooks/__tests__/use-resume-on-return.test.ts"
+      ],
+      "docs": [
+        {
+          "page": "/history/changelog",
+          "title": "Changelog",
+          "section": "2026-12 — December",
+          "anchor": "_2026-12-—-december"
+        }
+      ]
+    },
+    {
       "path": "hooks/use-speech-playback.ts",
       "dir": "hooks",
       "area": "hooks",
@@ -9128,6 +9165,7 @@
         "app/api/chats/__tests__/chats-route.test.ts",
         "app/api/chats/search/__tests__/route.test.ts",
         "app/library/__tests__/page.test.tsx",
+        "components/__tests__/chat-resume-on-return.test.tsx",
         "components/sidebar/__tests__/recent-chats-section.test.tsx",
         "lib/actions/__tests__/chat.test.ts",
         "lib/streaming/helpers/__tests__/persist-stream-results.test.ts",
@@ -9331,7 +9369,10 @@
       "exports": [
         "advertiseOnly",
         "isLanguageModelV3",
-        "withAdvertisedTools"
+        "withAdvertisedTools",
+        "NOT_OFFERED_TOOL_NOTICE",
+        "notOfferedResult",
+        "refuseUnlessOffered"
       ],
       "methods": [],
       "route": null,
@@ -9340,7 +9381,8 @@
       ],
       "tests": [
         "lib/agents/__tests__/advertised-tools.test.ts",
-        "lib/agents/__tests__/answer-deadline.test.ts"
+        "lib/agents/__tests__/answer-deadline.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts"
       ],
       "docs": [
         {
@@ -9504,6 +9546,7 @@
       ],
       "tests": [
         "lib/agents/__tests__/answer-deadline.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/researcher-search-cap.test.ts",
         "lib/agents/__tests__/search-cap.test.ts"
       ],
@@ -9736,6 +9779,7 @@
         "lib/streaming/create-chat-stream-response.ts"
       ],
       "tests": [
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/search-cap.test.ts",
         "lib/agents/flows/__tests__/variants.test.ts"
       ],
@@ -10191,6 +10235,7 @@
       "tests": [
         "lib/agents/__tests__/citation-handles-e2e.test.ts",
         "lib/agents/__tests__/researcher-always-search.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/researcher-citation-reminder.test.ts",
         "lib/agents/__tests__/researcher-no-related-block.test.ts",
         "lib/agents/__tests__/researcher-search-cap.test.ts",
@@ -10555,6 +10600,7 @@
       ],
       "tests": [
         "components/__tests__/answer-section-followups.test.tsx",
+        "components/__tests__/chat-resume-on-return.test.tsx",
         "components/__tests__/followup-questions.test.tsx",
         "components/__tests__/message-actions-stopped.test.tsx",
         "lib/followups/__tests__/after-finish.test.ts"
@@ -11375,7 +11421,9 @@
         "components/chat.tsx",
         "components/header.tsx"
       ],
-      "tests": [],
+      "tests": [
+        "components/__tests__/chat-resume-on-return.test.tsx"
+      ],
       "docs": [
         {
           "page": "/request-lifecycle/auth-and-accounts",
@@ -11478,6 +11526,7 @@
         "app/api/chats/__tests__/chat-id-routes.test.ts",
         "app/api/chats/__tests__/chat-share-route.test.ts",
         "app/api/notes/__tests__/notes-routes.test.ts",
+        "components/__tests__/chat-resume-on-return.test.tsx",
         "lib/actions/__tests__/account.test.ts",
         "lib/actions/__tests__/chat.test.ts",
         "lib/actions/__tests__/notes.test.ts",
@@ -12589,6 +12638,7 @@
         "components/chat.tsx"
       ],
       "tests": [
+        "components/__tests__/chat-resume-on-return.test.tsx",
         "lib/followups/__tests__/after-finish.test.ts"
       ],
       "docs": [
@@ -13583,7 +13633,9 @@
         "hooks/use-keyboard-shortcut.ts",
         "lib/footer-tips.ts"
       ],
-      "tests": [],
+      "tests": [
+        "lib/__tests__/keyboard-shortcuts.test.ts"
+      ],
       "docs": [
         {
           "page": "/operations/analytics",
@@ -13663,6 +13715,7 @@
       "tests": [
         "lib/agents/__tests__/citation-handles-e2e.test.ts",
         "lib/agents/__tests__/researcher-always-search.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/researcher-citation-reminder.test.ts",
         "lib/agents/__tests__/researcher-no-related-block.test.ts",
         "lib/agents/__tests__/researcher-search-cap.test.ts",
@@ -14967,6 +15020,7 @@
         "lib/agents/__tests__/always-search.test.ts",
         "lib/agents/__tests__/citation-handles-e2e.test.ts",
         "lib/agents/__tests__/researcher-always-search.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/researcher-citation-reminder.test.ts",
         "lib/agents/__tests__/researcher-search-cap.test.ts",
         "lib/schema/__tests__/search.test.ts"
@@ -16537,13 +16591,15 @@
         "ResumeHooks",
         "ResumableChatTransport",
         "toPlainError",
+        "isConnectionDrop",
         "withPlainErrors",
         "peekStartChunk"
       ],
       "methods": [],
       "route": null,
       "usedBy": [
-        "components/chat.tsx"
+        "components/chat.tsx",
+        "hooks/use-resume-on-return.ts"
       ],
       "tests": [
         "lib/streaming/__tests__/resumable-chat-transport-usechat.test.ts",
@@ -17452,6 +17508,7 @@
       "tests": [
         "lib/agents/__tests__/citation-handles-e2e.test.ts",
         "lib/agents/__tests__/researcher-always-search.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/researcher-citation-reminder.test.ts",
         "lib/agents/__tests__/researcher-search-cap.test.ts",
         "lib/agents/__tests__/researcher-search-preview-dedup.test.ts",
@@ -18199,6 +18256,7 @@
       ],
       "tests": [
         "app/api/chat/[chatId]/messages/__tests__/route.test.ts",
+        "components/__tests__/chat-resume-on-return.test.tsx",
         "components/__tests__/render-message.test.tsx",
         "components/__tests__/research-process-section.test.tsx",
         "components/__tests__/research-process-skipped-calls.test.tsx",
@@ -18480,6 +18538,7 @@
         "lib/utils/request-search-settings.ts"
       ],
       "tests": [
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/utils/__tests__/model-selection.test.ts"
       ],
       "docs": [
@@ -19833,6 +19892,7 @@
       "tests": [
         "lib/agents/__tests__/citation-handles-e2e.test.ts",
         "lib/agents/__tests__/researcher-always-search.test.ts",
+        "lib/agents/__tests__/researcher-ask-question.test.ts",
         "lib/agents/__tests__/researcher-citation-reminder.test.ts",
         "lib/agents/__tests__/researcher-no-related-block.test.ts",
         "lib/agents/__tests__/researcher-search-cap.test.ts",
@@ -20143,13 +20203,15 @@
         "SkippedToolCalls",
         "collapseSkippedToolCalls",
         "isSkippedToolCalls",
-        "skippedToolCallsLabel"
+        "skippedToolCallsLabel",
+        "isRefusedQuestion"
       ],
       "methods": [],
       "route": null,
       "usedBy": [
         "components/research-process-section.tsx",
-        "components/skipped-tool-calls-section.tsx"
+        "components/skipped-tool-calls-section.tsx",
+        "lib/followups/build-request.ts"
       ],
       "tests": [
         "lib/utils/__tests__/skipped-tool-calls.test.ts"

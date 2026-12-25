@@ -18,6 +18,16 @@ behind the change. Lab-first work lives on `flow-design`. `git cherry-pick -x` l
 
 ## 2026-12 — December
 
+- **12-24** — Web fixes and a build fix.
+  - **Dropped connections:** an answer whose connection is reported lost only after you return to
+    the tab now resumes by itself (`hooks/use-resume-on-return.ts`).
+  - **Empty answers:** the model sometimes tried to ask a clarifying question it had not been
+    offered, which ended the turn with no text. The call is refused and it goes on to answer
+    (`refuseUnlessOffered`, `lib/agents/advertised-tools.ts`).
+  - **Shortcuts:** Chrome's autofill no longer triggers a console error.
+  - **Image build:** `.dockerignore` excludes `node_modules` and `.next`. The worktree's own copy
+    used to overwrite the fresh install, so a stale one could put old packages in the image.
+  - **VPN health checks** use Cloudflare instead of ipinfo.io, which blocks many Mullvad exits.
 - **12-23** — Dependency security update. `bun audit` on the web app went from 197 advisories
   (9 critical) to 31 (0 critical).
   - **Web:** Next.js 16.2.6 → 16.5.3, AI SDK 6.0.180 → 6.0.352, `@aws-sdk/*` 3.1196.0, zod

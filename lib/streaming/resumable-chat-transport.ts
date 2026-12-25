@@ -77,6 +77,15 @@ export function toPlainError(error: unknown): unknown {
     : error
 }
 
+/**
+ * Whether an error from ResumableChatTransport is a lost connection (see
+ * toPlainError), not something the server sent. The SDK's own `isDisconnect`
+ * is never set for these, and it would miss Safari's and Firefox's wording.
+ */
+export function isConnectionDrop(error: unknown): boolean {
+  return error instanceof Error && error.cause instanceof TypeError
+}
+
 /** The same stream, failing with toPlainError of its error. */
 export function withPlainErrors<T>(
   stream: ReadableStream<T>
